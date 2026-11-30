@@ -1,17 +1,26 @@
+from contextlib import asynccontextmanager
+import os
 import time
-from fastapi import FastAPI, Request, status
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-import os
 
-from app.core.config import settings
+from app.core.config import settings, validate_startup_configuration
 from app.core.database import engine, Base
 from app.core.exceptions import TicketProException
 from app.api.v1.router import api_router
 
 # Create database tables if using SQLite / fallback
 Base.metadata.create_all(bind=engine)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    validate_startup_configuration(settings)
+    os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
+    yield
+
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -20,6 +29,7 @@ app = FastAPI(
     docs_url="/docs",
     redoc_url="/redoc",
     openapi_url=f"{settings.API_V1_STR}/openapi.json",
+    lifespan=lifespan,
 )
 
 # CORS Middleware Setup
@@ -89,7 +99,7 @@ async def readiness_check():
         db_status = "connected"
     except Exception as e:
         db_status = f"error: {str(e)}"
-        
+
     return {
         "status": "ready" if db_status == "connected" else "degraded",
         "database": db_status
