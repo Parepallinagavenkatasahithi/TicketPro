@@ -1,7 +1,23 @@
+import logging
 import os
-from typing import List, Union
-from pydantic import AnyHttpUrl, field_validator
+import secrets
+from typing import List, Optional
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+logger = logging.getLogger(__name__)
+
+_INSECURE_SECRET_MARKERS = (
+    "change-this",
+    "super-secret",
+    "placeholder",
+    "replace-with",
+    "example",
+    "changeme",
+    "default",
+)
+
+_DEV_EPHEMERAL_SECRET = secrets.token_urlsafe(48)
 
 
 class Settings(BaseSettings):
@@ -9,7 +25,7 @@ class Settings(BaseSettings):
     APP_ENV: str = "development"
     DEBUG: bool = True
     API_V1_STR: str = "/api/v1"
-    SECRET_KEY: str = "super-secret-key-ticketpro-enterprise-change-in-prod-32bytes"
+    SECRET_KEY: Optional[str] = Field(default=None)
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24  # 1 day
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
@@ -23,7 +39,9 @@ class Settings(BaseSettings):
     ]
 
     # Database
-    DATABASE_URL: str = f"sqlite:///{os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'ticketpro.db')}"
+    DATABASE_URL: str = (
+        f"sqlite:///{os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'ticketpro.db')}"
+    )
 
     # Storage
     UPLOAD_DIR: str = "storage/uploads"
@@ -51,6 +69,51 @@ class Settings(BaseSettings):
         case_sensitive=True,
         extra="ignore"
     )
+
+    @property
+    def is_production_like(self) -> bool:
+        return self.APP_ENV.lower() in {"production", "prod", "staging"}
+
+    @model_validator(mode="after")
+    def validate_security_settings(self) -> "Settings":
+        env_lower = self.APP_ENV.lower()
+        secret = (self.SECRET_KEY or "").strip()
+
+        if self.is_production_like:
+            if not secret or len(secret) < 32:
+                raise ValueError(
+                    "SECRET_KEY environment variable must be set and at least 32 characters long in production/staging."
+                )
+            lowered = secret.lower()
+            if any(marker in lowered for marker in _INSECURE_SECRET_MARKERS):
+                raise ValueError(
+                    "SECRET_KEY appears to use an insecure placeholder value. Generate a cryptographically random key."
+                )
+            if self.DEBUG:
+                raise ValueError("DEBUG must be False in production/staging environments.")
+            if "*" in self.ALLOWED_ORIGINS:
+                raise ValueError("Wildcard '*' in ALLOWED_ORIGINS is not permitted in production/staging.")
+            if self.DATABASE_URL.startswith("sqlite"):
+                raise ValueError("SQLite DATABASE_URL is not permitted in production/staging; configure PostgreSQL.")
+            if "ticketpro_password" in self.DATABASE_URL:
+                raise ValueError("Default database password detected in DATABASE_URL for production/staging.")
+        else:
+            if not secret:
+                self.SECRET_KEY = _DEV_EPHEMERAL_SECRET
+                logger.warning(
+                    "SECRET_KEY not set in environment (%s). Using an ephemeral runtime key; sessions reset on restart.",
+                    env_lower,
+                )
+            elif len(secret) < 16:
+                raise ValueError("SECRET_KEY must be at least 16 characters even in development/test.")
+
+        return self
+
+
+def validate_startup_configuration(cfg: Optional[Settings] = None) -> None:
+    """Validate configuration invariants at application startup."""
+    target = cfg or settings
+    target.validate_security_settings()
 
 
 settings = Settings()
