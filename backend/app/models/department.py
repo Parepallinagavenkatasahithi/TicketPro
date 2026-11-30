@@ -11,8 +11,12 @@ class Department(Base):
     name = Column(String(100), unique=True, nullable=False, index=True)  # IT, HR, Finance, etc.
     code = Column(String(20), unique=True, nullable=False, index=True)  # IT, HR, FIN, ENG, OPS, FAC, SEC
     description = Column(Text, nullable=True)
-    manager_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
-    
+    manager_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="SET NULL", use_alter=True, name="fk_departments_manager_id"),
+        nullable=True,
+    )
+
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
 
