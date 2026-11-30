@@ -9,10 +9,11 @@ from app.models.user import User
 
 router = APIRouter()
 
+
 @router.get("", response_model=List[SurveyOut])
 def list_surveys(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     service = SurveyService(db)
-    surveys = service.list_surveys()
+    surveys = service.list_surveys(current_user)
     results = []
     for s in surveys:
         results.append(SurveyOut(
@@ -28,6 +29,7 @@ def list_surveys(current_user: User = Depends(get_current_user), db: Session = D
             created_at=s.created_at
         ))
     return results
+
 
 @router.post("", response_model=SurveyOut, status_code=status.HTTP_201_CREATED)
 def submit_survey(

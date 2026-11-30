@@ -9,10 +9,11 @@ from app.models.user import User
 
 router = APIRouter()
 
+
 @router.get("/tickets/{ticket_id}", response_model=List[TimeEntryOut])
 def get_time_entries(ticket_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     service = TimeTrackingService(db)
-    entries = service.get_entries_for_ticket(ticket_id)
+    entries = service.get_entries_for_ticket(ticket_id, current_user)
     results = []
     for e in entries:
         results.append(TimeEntryOut(
@@ -27,6 +28,7 @@ def get_time_entries(ticket_id: int, current_user: User = Depends(get_current_us
             logged_at=e.logged_at
         ))
     return results
+
 
 @router.post("", response_model=TimeEntryOut, status_code=status.HTTP_201_CREATED)
 def log_time(

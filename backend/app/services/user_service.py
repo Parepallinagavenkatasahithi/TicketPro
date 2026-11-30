@@ -1,7 +1,7 @@
 from typing import List, Optional
+from sqlalchemy import func
 from sqlalchemy.orm import Session
-from app.models.user import User, Role, Permission
-from app.models.department import Department
+from app.models.user import User, Role
 from app.schemas.user import UserCreate, UserUpdate
 from app.core.security import get_password_hash
 from app.core.exceptions import NotFoundError, ValidationError
@@ -33,7 +33,8 @@ class UserService:
         return user
 
     def create_user(self, user_in: UserCreate) -> User:
-        existing = self.db.query(User).filter(User.email == user_in.email).first()
+        normalized_email = user_in.email.strip().lower()
+        existing = self.db.query(User).filter(func.lower(User.email) == normalized_email).first()
         if existing:
             raise ValidationError("Email already in use")
 
@@ -46,14 +47,17 @@ class UserService:
             role_name = role.name
             role_id = role.id
 
-        count = self.db.query(User).count()
-        employee_id = f"EMP-{1000 + count + 1}"
+        max_id = self.db.query(func.max(User.id)).scalar() or 0
+        candidate = 1000 + max_id + 1
+        while self.db.query(User).filter(User.employee_id == f"EMP-{candidate}").first():
+            candidate += 1
+        employee_id = f"EMP-{candidate}"
 
         user = User(
             employee_id=employee_id,
-            email=user_in.email,
+            email=normalized_email,
             hashed_password=get_password_hash(user_in.password),
-            full_name=user_in.full_name,
+            full_name=user_in.full_name.strip(),
             job_title=user_in.job_title,
             phone=user_in.phone,
             role_id=role_id,

@@ -1,11 +1,11 @@
 from datetime import datetime, timezone
-from typing import List, Optional
 from sqlalchemy.orm import Session
 from app.models.approval import ApprovalRequest, ApprovalStep, ApprovalStatus
-from app.models.ticket import Ticket, TicketStatus, TicketHistory
+from app.models.ticket import TicketStatus, TicketHistory
 from app.models.user import User
 from app.schemas.approval import ApprovalRequestCreate, ApprovalDecisionRequest
 from app.services.notification_service import NotificationService
+from app.services.ticket_service import TicketService
 from app.core.exceptions import NotFoundError, ApprovalError, PermissionDeniedError
 
 
@@ -14,9 +14,15 @@ class ApprovalService:
         self.db = db
 
     def create_approval_request(self, request_in: ApprovalRequestCreate, requester: User) -> ApprovalRequest:
-        ticket = self.db.query(Ticket).filter(Ticket.id == request_in.ticket_id).first()
-        if not ticket:
-            raise NotFoundError("Ticket", str(request_in.ticket_id))
+        ticket = TicketService(self.db).get_ticket_by_id(request_in.ticket_id, requester)
+        if not request_in.approver_ids:
+            raise ApprovalError("At least one approver must be specified")
+
+        approvers = self.db.query(User).filter(User.id.in_(request_in.approver_ids), User.is_active.is_(True)).all()
+        approver_map = {u.id: u for u in approvers}
+        for approver_id in request_in.approver_ids:
+            if approver_id not in approver_map:
+                raise NotFoundError("Approver", str(approver_id))
 
         approval_req = ApprovalRequest(
             ticket_id=ticket.id,
@@ -37,7 +43,7 @@ class ApprovalService:
                 status=ApprovalStatus.PENDING.value
             )
             self.db.add(step)
-            
+
             notif_service.create_notification(
                 user_id=approver_id,
                 title="Approval Requested",
@@ -67,20 +73,26 @@ class ApprovalService:
         if step.approver_id != actor.id and actor.role_name != "ADMIN":
             raise PermissionDeniedError("You are not designated as the approver for this step")
 
+        if step.status != ApprovalStatus.PENDING.value:
+            raise ApprovalError(f"Approval step has already been decided with status '{step.status}'")
+
+        decision_upper = decision_in.decision.strip().upper()
+        if decision_upper not in {ApprovalStatus.APPROVED.value, ApprovalStatus.REJECTED.value}:
+            raise ApprovalError("Decision must be either 'APPROVED' or 'REJECTED'")
+
         now = datetime.now(timezone.utc)
-        step.status = decision_in.decision.upper()
+        step.status = decision_upper
         step.decision_notes = decision_in.notes
         step.decided_at = now
 
         approval_req = step.approval_request
         ticket = approval_req.ticket
 
-        if decision_in.decision.upper() == ApprovalStatus.REJECTED.value:
+        if decision_upper == ApprovalStatus.REJECTED.value:
             approval_req.status = ApprovalStatus.REJECTED.value
             ticket.status = TicketStatus.CANCELLED.value
             history_desc = f"Approval rejected by {actor.full_name}. Rationale: {decision_in.notes or 'None'}"
         else:
-            # Check if all steps approved
             all_steps = approval_req.steps
             if all(s.status == ApprovalStatus.APPROVED.value for s in all_steps):
                 approval_req.status = ApprovalStatus.APPROVED.value
