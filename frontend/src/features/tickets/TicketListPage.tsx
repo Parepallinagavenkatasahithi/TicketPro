@@ -1,50 +1,60 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 import { apiFetch } from '../../services/api';
 import { Ticket, TicketCategory, Department, User } from '../../types';
 import { TicketStatusBadge } from '../../components/ui/TicketStatusBadge';
 import { PriorityBadge } from '../../components/ui/PriorityBadge';
 import { SLABadge } from '../../components/ui/SLABadge';
 import {
-  Search, Filter, LayoutGrid, List, PlusCircle, RefreshCw, CheckSquare
+  Search, LayoutGrid, List, RefreshCw, ChevronLeft, ChevronRight
 } from 'lucide-react';
 import { formatTimeAgo } from '../../lib/utils';
 
+const PAGE_SIZE = 20;
+
 export const TicketListPage: React.FC = () => {
+  const { hasPermission } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [categories, setCategories] = useState<TicketCategory[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
-  const [agents, setAgents] = useState<User[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [, setAgents] = useState<User[]>([]);
+  const [, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
 
-  // Filter state
+  // Filter & pagination state
   const [search, setSearch] = useState(searchParams.get('search') || '');
   const [status, setStatus] = useState(searchParams.get('status') || '');
   const [priority, setPriority] = useState(searchParams.get('priority') || '');
   const [categoryId, setCategoryId] = useState(searchParams.get('category_id') || '');
   const [departmentId, setDepartmentId] = useState(searchParams.get('department_id') || '');
+  const [overdueOnly, setOverdueOnly] = useState(searchParams.get('is_overdue') === 'true');
+  const [page, setPage] = useState(Math.max(0, Number(searchParams.get('page') || 0)));
 
   const navigate = useNavigate();
 
   const fetchTickets = async () => {
     setLoading(true);
     try {
-      const queryParts = [];
-      if (search) queryParts.push(`search=${encodeURIComponent(search)}`);
-      if (status) queryParts.push(`status=${encodeURIComponent(status)}`);
-      if (priority) queryParts.push(`priority=${encodeURIComponent(priority)}`);
-      if (categoryId) queryParts.push(`category_id=${categoryId}`);
-      if (departmentId) queryParts.push(`department_id=${departmentId}`);
+      const params = new URLSearchParams();
+      if (search) params.set('search', search);
+      if (status) params.set('status', status);
+      if (priority) params.set('priority', priority);
+      if (categoryId) params.set('category_id', categoryId);
+      if (departmentId) params.set('department_id', departmentId);
+      if (overdueOnly) params.set('is_overdue', 'true');
+      params.set('skip', String(page * PAGE_SIZE));
+      params.set('limit', String(PAGE_SIZE));
 
-      const queryString = queryParts.length > 0 ? `?${queryParts.join('&')}` : '';
+      const queryString = `?${params.toString()}`;
+      const canAssign = hasPermission('ticket.assign');
 
       const [tRes, cRes, dRes, uRes] = await Promise.all([
         apiFetch<Ticket[]>(`/tickets${queryString}`),
         apiFetch<TicketCategory[]>('/tickets/categories'),
         apiFetch<Department[]>('/departments'),
-        apiFetch<User[]>('/users?role=AGENT'),
+        canAssign ? apiFetch<User[]>('/users?role=AGENT') : Promise.resolve([] as User[]),
       ]);
 
       setTickets(tRes || []);
@@ -59,8 +69,17 @@ export const TicketListPage: React.FC = () => {
   };
 
   useEffect(() => {
+    const nextParams = new URLSearchParams();
+    if (search) nextParams.set('search', search);
+    if (status) nextParams.set('status', status);
+    if (priority) nextParams.set('priority', priority);
+    if (categoryId) nextParams.set('category_id', categoryId);
+    if (departmentId) nextParams.set('department_id', departmentId);
+    if (overdueOnly) nextParams.set('is_overdue', 'true');
+    if (page > 0) nextParams.set('page', String(page));
+    setSearchParams(nextParams, { replace: true });
     fetchTickets();
-  }, [status, priority, categoryId, departmentId]);
+  }, [status, priority, categoryId, departmentId, overdueOnly, page]);
 
   const kanbanColumns = ['NEW', 'OPEN', 'ASSIGNED', 'IN_PROGRESS', 'WAITING_FOR_USER', 'RESOLVED'];
 
@@ -165,8 +184,12 @@ export const TicketListPage: React.FC = () => {
 
           {/* Department Filter */}
           <select
+            aria-label="Filter by department"
             value={departmentId}
-            onChange={(e) => setDepartmentId(e.target.value)}
+            onChange={(e) => {
+              setPage(0);
+              setDepartmentId(e.target.value);
+            }}
             className="px-3 py-2 bg-surface-subtle border border-border rounded-xl text-xs text-text-secondary focus:outline-none"
           >
             <option value="">All Departments</option>
@@ -176,6 +199,43 @@ export const TicketListPage: React.FC = () => {
               </option>
             ))}
           </select>
+        </div>
+
+        <div className="flex items-center justify-between pt-1">
+          <label className="inline-flex items-center space-x-2 text-xs font-medium text-text-secondary cursor-pointer">
+            <input
+              type="checkbox"
+              checked={overdueOnly}
+              onChange={(e) => {
+                setPage(0);
+                setOverdueOnly(e.target.checked);
+              }}
+              className="rounded border-border text-brand focus:ring-brand"
+            />
+            <span>Overdue SLA only</span>
+          </label>
+
+          <div className="flex items-center space-x-2 text-xs text-text-secondary">
+            <button
+              type="button"
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              disabled={page === 0}
+              aria-label="Previous page"
+              className="inline-flex items-center px-2.5 py-1 rounded-lg border border-border bg-surface-subtle disabled:opacity-40"
+            >
+              <ChevronLeft className="w-3.5 h-3.5 mr-1" /> Prev
+            </button>
+            <span>Page {page + 1}</span>
+            <button
+              type="button"
+              onClick={() => setPage((p) => p + 1)}
+              disabled={tickets.length < PAGE_SIZE}
+              aria-label="Next page"
+              className="inline-flex items-center px-2.5 py-1 rounded-lg border border-border bg-surface-subtle disabled:opacity-40"
+            >
+              Next <ChevronRight className="w-3.5 h-3.5 ml-1" />
+            </button>
+          </div>
         </div>
       </div>
 
