@@ -1,5 +1,4 @@
-from datetime import datetime, timezone
-from typing import List, Optional
+from typing import List
 from sqlalchemy.orm import Session
 from app.models.sla import SLAPolicy, SLABreach
 from app.models.ticket import Ticket, TicketStatus
@@ -13,12 +12,38 @@ class SLAService:
         self.db = db
 
     def get_policies(self) -> List[SLAPolicy]:
-        return self.db.query(SLAPolicy).filter(SLAPolicy.is_active == True).all()
+        return self.db.query(SLAPolicy).filter(SLAPolicy.is_active.is_(True)).all()
 
     def get_policy_by_id(self, policy_id: int) -> SLAPolicy:
         policy = self.db.query(SLAPolicy).filter(SLAPolicy.id == policy_id).first()
         if not policy:
             raise NotFoundError("SLA Policy", str(policy_id))
+        return policy
+
+    def update_policy(self, policy_id: int, policy_in: SLAPolicyUpdate) -> SLAPolicy:
+        policy = self.get_policy_by_id(policy_id)
+        if policy_in.name is not None:
+            policy.name = policy_in.name
+        if policy_in.description is not None:
+            policy.description = policy_in.description
+        if policy_in.max_first_response_minutes is not None:
+            if policy_in.max_first_response_minutes <= 0:
+                raise ValidationError("First response threshold must be positive")
+            policy.max_first_response_minutes = policy_in.max_first_response_minutes
+        if policy_in.max_resolution_minutes is not None:
+            if policy_in.max_resolution_minutes <= 0:
+                raise ValidationError("Resolution threshold must be positive")
+            policy.max_resolution_minutes = policy_in.max_resolution_minutes
+        if policy.max_resolution_minutes < policy.max_first_response_minutes:
+            raise ValidationError("Resolution threshold cannot be shorter than first response threshold")
+        if policy_in.warning_threshold_percent is not None:
+            if not (0 < policy_in.warning_threshold_percent <= 100):
+                raise ValidationError("Warning threshold percent must be between 0 and 100")
+            policy.warning_threshold_percent = policy_in.warning_threshold_percent
+        if policy_in.is_active is not None:
+            policy.is_active = policy_in.is_active
+        self.db.commit()
+        self.db.refresh(policy)
         return policy
 
     def create_policy(self, policy_in: SLAPolicyCreate) -> SLAPolicy:
@@ -48,7 +73,6 @@ class SLAService:
         ).all()
 
         breach_count = 0
-        now = datetime.now(timezone.utc)
 
         for ticket in active_tickets:
             sla_check = check_sla_status(

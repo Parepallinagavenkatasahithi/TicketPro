@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.schemas.sla import SLAPolicyOut, SLAPolicyCreate, SLAPolicyUpdate, SLABreachOut
-from app.models.sla import SLAPolicy, SLABreach
+from app.models.sla import SLABreach
 from app.services.sla_service import SLAService
 from app.security.rbac import get_current_user, require_permission
 from app.models.user import User
@@ -27,6 +27,17 @@ def create_sla_policy(
     service = SLAService(db)
     policy = service.create_policy(policy_in)
     return SLAPolicyOut.model_validate(policy)
+
+
+@router.put("/policies/{policy_id}", response_model=SLAPolicyOut)
+def update_sla_policy(
+    policy_id: int,
+    policy_in: SLAPolicyUpdate,
+    current_user: User = Depends(require_permission("sla.manage")),
+    db: Session = Depends(get_db),
+):
+    service = SLAService(db)
+    return SLAPolicyOut.model_validate(service.update_policy(policy_id, policy_in))
 
 
 @router.get("/breaches", response_model=List[SLABreachOut])

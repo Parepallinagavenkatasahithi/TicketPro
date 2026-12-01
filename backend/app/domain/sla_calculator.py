@@ -10,14 +10,55 @@ DEFAULT_SLA_TIMES = {
 }
 
 
+def add_business_minutes(
+    start_at: datetime,
+    minutes: int,
+    business_start_hour: int = 9,
+    business_end_hour: int = 17,
+) -> datetime:
+    """Advance timestamp by business minutes (Mon-Fri, business_start_hour..business_end_hour UTC)."""
+    if start_at.tzinfo is None:
+        start_at = start_at.replace(tzinfo=timezone.utc)
+    if minutes <= 0:
+        return start_at
+
+    current = start_at
+    remaining = minutes
+    while remaining > 0:
+        # Roll forward past weekends (Saturday=5, Sunday=6)
+        while current.weekday() >= 5:
+            current = (current + timedelta(days=1)).replace(
+                hour=business_start_hour, minute=0, second=0, microsecond=0
+            )
+        day_start = current.replace(hour=business_start_hour, minute=0, second=0, microsecond=0)
+        day_end = current.replace(hour=business_end_hour, minute=0, second=0, microsecond=0)
+        if current < day_start:
+            current = day_start
+        elif current >= day_end:
+            current = (current + timedelta(days=1)).replace(
+                hour=business_start_hour, minute=0, second=0, microsecond=0
+            )
+            continue
+
+        avail_minutes = int((day_end - current).total_seconds() // 60)
+        if remaining <= avail_minutes:
+            return current + timedelta(minutes=remaining)
+        remaining -= avail_minutes
+        current = (current + timedelta(days=1)).replace(
+            hour=business_start_hour, minute=0, second=0, microsecond=0
+        )
+    return current
+
+
 def calculate_sla_due_dates(
     created_at: datetime,
     priority: str,
-    policy: Optional[SLAPolicy] = None
+    policy: Optional[SLAPolicy] = None,
+    business_hours_only: bool = False,
 ) -> Tuple[datetime, datetime]:
     if created_at.tzinfo is None:
         created_at = created_at.replace(tzinfo=timezone.utc)
-        
+
     if policy:
         resp_minutes = policy.max_first_response_minutes
         res_minutes = policy.max_resolution_minutes
@@ -25,6 +66,12 @@ def calculate_sla_due_dates(
         defaults = DEFAULT_SLA_TIMES.get(priority.upper(), DEFAULT_SLA_TIMES["MEDIUM"])
         resp_minutes = defaults["first_response_min"]
         res_minutes = defaults["resolution_min"]
+
+    if business_hours_only:
+        return (
+            add_business_minutes(created_at, resp_minutes),
+            add_business_minutes(created_at, res_minutes),
+        )
 
     first_response_due = created_at + timedelta(minutes=resp_minutes)
     resolution_due = created_at + timedelta(minutes=res_minutes)
