@@ -6,7 +6,7 @@ from app.models.token import RevokedToken
 from app.models.user import User, Role
 from app.schemas.auth import LoginRequest, UserRegister
 from app.core.security import (
-    verify_password,
+    verify_and_update_password,
     get_password_hash,
     create_access_token,
     create_refresh_token,
@@ -41,7 +41,8 @@ class AuthService:
             user.locked_until = None
             user.failed_login_attempts = 0
 
-        if not verify_password(login_data.password, user.hashed_password):
+        verified, upgraded_hash = verify_and_update_password(login_data.password, user.hashed_password)
+        if not verified:
             user.failed_login_attempts = (user.failed_login_attempts or 0) + 1
             if user.failed_login_attempts >= MAX_FAILED_LOGIN_ATTEMPTS:
                 user.locked_until = now + timedelta(minutes=ACCOUNT_LOCKOUT_MINUTES)
@@ -50,6 +51,9 @@ class AuthService:
 
         if not user.is_active:
             raise AuthenticationError("User account is deactivated")
+
+        if upgraded_hash:
+            user.hashed_password = upgraded_hash
 
         user.failed_login_attempts = 0
         user.locked_until = None
