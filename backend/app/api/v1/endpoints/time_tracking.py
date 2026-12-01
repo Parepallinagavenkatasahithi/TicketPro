@@ -30,6 +30,15 @@ def get_time_entries(ticket_id: int, current_user: User = Depends(get_current_us
     return results
 
 
+@router.get("/tickets/{ticket_id}/summary")
+def get_time_effort_summary(
+    ticket_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return TimeTrackingService(db).get_effort_summary(ticket_id, current_user)
+
+
 @router.post("", response_model=TimeEntryOut, status_code=status.HTTP_201_CREATED)
 def log_time(
     entry_in: TimeEntryCreate,

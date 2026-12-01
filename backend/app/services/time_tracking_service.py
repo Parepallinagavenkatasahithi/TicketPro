@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
-from typing import List
+from typing import Dict, List
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.models.time_tracking import TimeEntry
 from app.schemas.time_tracking import TimeEntryCreate
@@ -41,3 +42,30 @@ class TimeTrackingService:
             .order_by(TimeEntry.logged_at.desc())
             .all()
         )
+
+    def get_effort_summary(self, ticket_id: int, current_user: User) -> Dict[str, object]:
+        TicketService(self.db).get_ticket_by_id(ticket_id, current_user)
+        rows = (
+            self.db.query(
+                TimeEntry.activity_type,
+                func.sum(TimeEntry.hours_spent),
+                func.count(TimeEntry.id),
+            )
+            .filter(TimeEntry.ticket_id == ticket_id)
+            .group_by(TimeEntry.activity_type)
+            .all()
+        )
+        by_activity: Dict[str, float] = {}
+        total_hours = 0.0
+        entry_count = 0
+        for activity, hours_sum, cnt in rows:
+            h = round(float(hours_sum or 0.0), 2)
+            by_activity[activity] = h
+            total_hours += h
+            entry_count += int(cnt or 0)
+        return {
+            "ticket_id": ticket_id,
+            "total_hours": round(total_hours, 2),
+            "entry_count": entry_count,
+            "by_activity": by_activity,
+        }
