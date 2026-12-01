@@ -1,6 +1,7 @@
 from typing import List, Optional
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.orm import Session
+from app.api.deps import PaginationParams
 from app.core.database import get_db
 from app.schemas.asset import AssetOut, AssetCreate
 from app.services.asset_service import AssetService
@@ -12,14 +13,20 @@ router = APIRouter()
 
 @router.get("", response_model=List[AssetOut])
 def list_assets(
+    response: Response,
     category: Optional[str] = None,
     status: Optional[str] = None,
     search: Optional[str] = None,
+    pagination: PaginationParams = Depends(),
     current_user: User = Depends(require_roles(["ADMIN", "MANAGER", "AGENT"])),
     db: Session = Depends(get_db)
 ):
     service = AssetService(db)
-    assets = service.list_assets(category=category, status=status, search=search)
+    total = service.count_assets(category=category, status=status, search=search)
+    assets = service.list_assets(
+        category=category, status=status, search=search, skip=pagination.skip, limit=pagination.limit
+    )
+    response.headers["X-Total-Count"] = str(total)
     results = []
     for a in assets:
         results.append(AssetOut(

@@ -31,11 +31,19 @@ class NotificationService:
         self.db.refresh(notif)
         return notif
 
-    def get_user_notifications(self, user_id: int, unread_only: bool = False, limit: int = 50) -> List[Notification]:
+    def get_user_notifications(
+        self, user_id: int, unread_only: bool = False, skip: int = 0, limit: int = 50
+    ) -> List[Notification]:
         query = self.db.query(Notification).filter(Notification.user_id == user_id)
         if unread_only:
-            query = query.filter(Notification.is_read == False)
-        return query.order_by(Notification.created_at.desc()).limit(limit).all()
+            query = query.filter(Notification.is_read.is_(False))
+        return query.order_by(Notification.created_at.desc()).offset(skip).limit(limit).all()
+
+    def count_user_notifications(self, user_id: int, unread_only: bool = False) -> int:
+        query = self.db.query(Notification).filter(Notification.user_id == user_id)
+        if unread_only:
+            query = query.filter(Notification.is_read.is_(False))
+        return query.count()
 
     def mark_as_read(self, notification_id: int, user_id: int) -> Notification:
         notif = self.db.query(Notification).filter(
@@ -55,7 +63,7 @@ class NotificationService:
         now = datetime.now(timezone.utc)
         updated = self.db.query(Notification).filter(
             Notification.user_id == user_id,
-            Notification.is_read == False
+            Notification.is_read.is_(False),
         ).update({"is_read": True, "read_at": now})
         self.db.commit()
         return updated

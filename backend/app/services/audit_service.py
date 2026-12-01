@@ -96,3 +96,18 @@ class AuditService:
             query = query.filter(AuditLog.actor_id == actor_id)
 
         return query.order_by(AuditLog.created_at.desc()).offset(skip).limit(limit).all()
+
+    def count_logs(
+        self,
+        resource_type: Optional[str] = None,
+        action: Optional[str] = None,
+        actor_id: Optional[int] = None,
+    ) -> int:
+        query = self.db.query(AuditLog)
+        if resource_type:
+            query = query.filter(AuditLog.resource_type == resource_type.upper())
+        if action:
+            query = query.filter(AuditLog.action == action.upper())
+        if actor_id:
+            query = query.filter(AuditLog.actor_id == actor_id)
+        return query.count()
