@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.security import decode_token
 from app.core.exceptions import AuthenticationError, PermissionDeniedError
+from app.models.token import RevokedToken
 from app.models.user import User
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
@@ -37,6 +38,10 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
     payload = decode_token(token, expected_type="access")
     if not payload:
         raise AuthenticationError("Invalid or expired authentication token")
+
+    jti = payload.get("jti")
+    if jti and db.query(RevokedToken.id).filter(RevokedToken.jti == jti).first():
+        raise AuthenticationError("Authentication token has been revoked")
 
     raw_user_id = payload.get("sub")
     try:

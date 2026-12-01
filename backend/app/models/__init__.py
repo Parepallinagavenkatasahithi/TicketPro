@@ -22,6 +22,7 @@ from app.models.on_call import OnCallRotation, OnCallShift
 from app.models.service_catalog import ServiceCatalogCategory, ServiceCatalogItem
 from app.models.custom_field import CustomField, CustomFieldValue
 from app.models.email_template import EmailTemplate
+from app.models.token import RevokedToken
 
 __all__ = [
     "User", "Role", "Permission", "RolePermission",
@@ -39,5 +40,6 @@ __all__ = [
     "Vendor", "SoftwareLicense", "Contract",
     "OnCallRotation", "OnCallShift",
     "ServiceCatalogCategory", "ServiceCatalogItem",
-    "CustomField", "CustomFieldValue", "EmailTemplate"
+    "CustomField", "CustomFieldValue", "EmailTemplate",
+    "RevokedToken",
 ]
