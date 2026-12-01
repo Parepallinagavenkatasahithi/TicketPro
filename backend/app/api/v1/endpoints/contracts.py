@@ -4,13 +4,17 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.schemas.contract import ContractOut, ContractCreate
 from app.services.contract_service import ContractService
-from app.security.rbac import get_current_user, require_permission
+from app.security.rbac import require_permission, require_roles
 from app.models.user import User
 
 router = APIRouter()
 
+
 @router.get("", response_model=List[ContractOut])
-def list_contracts(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_contracts(
+    current_user: User = Depends(require_roles(["ADMIN", "MANAGER", "AGENT"])),
+    db: Session = Depends(get_db),
+):
     service = ContractService(db)
     contracts = service.list_contracts()
     results = []

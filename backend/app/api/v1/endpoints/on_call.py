@@ -4,13 +4,17 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.schemas.on_call import OnCallRotationOut, OnCallRotationCreate, OnCallShiftOut, OnCallShiftCreate
 from app.services.on_call_service import OnCallService
-from app.security.rbac import get_current_user, require_permission
+from app.security.rbac import require_permission, require_roles
 from app.models.user import User
 
 router = APIRouter()
 
+
 @router.get("", response_model=List[OnCallRotationOut])
-def list_rotations(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_rotations(
+    current_user: User = Depends(require_roles(["ADMIN", "MANAGER", "AGENT"])),
+    db: Session = Depends(get_db),
+):
     service = OnCallService(db)
     rots = service.list_rotations()
     results = []

@@ -2,19 +2,20 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 from app.core.database import get_db
-from app.schemas.asset import AssetOut, AssetCreate, AssetUpdate
+from app.schemas.asset import AssetOut, AssetCreate
 from app.services.asset_service import AssetService
-from app.security.rbac import get_current_user, require_permission
+from app.security.rbac import require_permission, require_roles
 from app.models.user import User
 
 router = APIRouter()
+
 
 @router.get("", response_model=List[AssetOut])
 def list_assets(
     category: Optional[str] = None,
     status: Optional[str] = None,
     search: Optional[str] = None,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles(["ADMIN", "MANAGER", "AGENT"])),
     db: Session = Depends(get_db)
 ):
     service = AssetService(db)

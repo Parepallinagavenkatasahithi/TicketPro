@@ -4,13 +4,17 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.schemas.change_request import ChangeRequestOut, ChangeRequestCreate
 from app.services.change_management_service import ChangeManagementService
-from app.security.rbac import get_current_user, require_permission
+from app.security.rbac import require_roles
 from app.models.user import User
 
 router = APIRouter()
 
+
 @router.get("", response_model=List[ChangeRequestOut])
-def list_change_requests(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_change_requests(
+    current_user: User = Depends(require_roles(["ADMIN", "MANAGER", "AGENT"])),
+    db: Session = Depends(get_db),
+):
     service = ChangeManagementService(db)
     chgs = service.list_change_requests()
     results = []
@@ -40,7 +44,7 @@ def list_change_requests(current_user: User = Depends(get_current_user), db: Ses
 @router.post("", response_model=ChangeRequestOut, status_code=status.HTTP_201_CREATED)
 def create_change_request(
     chg_in: ChangeRequestCreate,
-    current_user: User = Depends(require_permission("ticket.create")),
+    current_user: User = Depends(require_roles(["ADMIN", "MANAGER", "AGENT"])),
     db: Session = Depends(get_db)
 ):
     service = ChangeManagementService(db)
