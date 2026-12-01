@@ -4,13 +4,17 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.schemas.vendor import VendorOut, VendorCreate, SoftwareLicenseOut, SoftwareLicenseCreate
 from app.services.vendor_service import VendorService
-from app.security.rbac import get_current_user, require_permission
+from app.security.rbac import require_permission, require_roles
 from app.models.user import User
 
 router = APIRouter()
 
+
 @router.get("", response_model=List[VendorOut])
-def list_vendors(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_vendors(
+    current_user: User = Depends(require_roles(["ADMIN", "MANAGER", "AGENT"])),
+    db: Session = Depends(get_db),
+):
     service = VendorService(db)
     vendors = service.list_vendors()
     return [VendorOut.model_validate(v) for v in vendors]
@@ -26,26 +30,29 @@ def create_vendor(
     return VendorOut.model_validate(v)
 
 @router.get("/licenses", response_model=List[SoftwareLicenseOut])
-def list_licenses(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_licenses(
+    current_user: User = Depends(require_roles(["ADMIN", "MANAGER", "AGENT"])),
+    db: Session = Depends(get_db),
+):
     service = VendorService(db)
     lics = service.list_licenses()
     results = []
-    for l in lics:
+    for lic in lics:
         results.append(SoftwareLicenseOut(
-            id=l.id,
-            vendor_id=l.vendor_id,
-            vendor_name=l.vendor.name if l.vendor else None,
-            software_name=l.software_name,
-            license_key=l.license_key,
-            license_type=l.license_type,
-            total_seats=l.total_seats,
-            allocated_seats=l.allocated_seats,
-            cost_per_seat=l.cost_per_seat,
-            purchase_date=l.purchase_date,
-            expiry_date=l.expiry_date,
-            is_active=l.is_active,
-            created_at=l.created_at,
-            updated_at=l.updated_at
+            id=lic.id,
+            vendor_id=lic.vendor_id,
+            vendor_name=lic.vendor.name if lic.vendor else None,
+            software_name=lic.software_name,
+            license_key=lic.license_key,
+            license_type=lic.license_type,
+            total_seats=lic.total_seats,
+            allocated_seats=lic.allocated_seats,
+            cost_per_seat=lic.cost_per_seat,
+            purchase_date=lic.purchase_date,
+            expiry_date=lic.expiry_date,
+            is_active=lic.is_active,
+            created_at=lic.created_at,
+            updated_at=lic.updated_at
         ))
     return results
 
