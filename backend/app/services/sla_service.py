@@ -67,10 +67,25 @@ class SLAService:
         return policy
 
     def evaluate_all_active_tickets_sla(self) -> int:
-        """Scan active tickets and flag SLA breaches."""
-        active_tickets = self.db.query(Ticket).filter(
-            Ticket.status.notin_([TicketStatus.RESOLVED.value, TicketStatus.CLOSED.value, TicketStatus.CANCELLED.value])
-        ).all()
+        """Scan active tickets and flag SLA breaches idempotently."""
+        active_tickets = (
+            self.db.query(Ticket)
+            .filter(
+                Ticket.status.notin_(
+                    [TicketStatus.RESOLVED.value, TicketStatus.CLOSED.value, TicketStatus.CANCELLED.value]
+                )
+            )
+            .all()
+        )
+        if not active_tickets:
+            return 0
+
+        active_ids = [t.id for t in active_tickets]
+        existing_breaches = set(
+            self.db.query(SLABreach.ticket_id, SLABreach.breach_type)
+            .filter(SLABreach.ticket_id.in_(active_ids))
+            .all()
+        )
 
         breach_count = 0
 
@@ -80,35 +95,40 @@ class SLAService:
                 ticket.first_response_due_at,
                 ticket.first_responded_at,
                 ticket.resolution_due_at,
-                ticket.resolved_at
+                ticket.resolved_at,
             )
 
-            # Update breach fields
-            if sla_check["first_response_breached"] and not ticket.first_response_breached:
+            if sla_check["first_response_breached"]:
                 ticket.first_response_breached = True
-                breach = SLABreach(
-                    ticket_id=ticket.id,
-                    breach_type="FIRST_RESPONSE",
-                    agent_id=ticket.assigned_agent_id,
-                    expected_at=ticket.first_response_due_at,
-                    actual_at=None,
-                    reason="First response time limit exceeded"
-                )
-                self.db.add(breach)
-                breach_count += 1
+                if (ticket.id, "FIRST_RESPONSE") not in existing_breaches:
+                    self.db.add(
+                        SLABreach(
+                            ticket_id=ticket.id,
+                            breach_type="FIRST_RESPONSE",
+                            agent_id=ticket.assigned_agent_id,
+                            expected_at=ticket.first_response_due_at,
+                            actual_at=None,
+                            reason="First response time limit exceeded",
+                        )
+                    )
+                    existing_breaches.add((ticket.id, "FIRST_RESPONSE"))
+                    breach_count += 1
 
-            if sla_check["resolution_breached"] and not ticket.resolution_breached:
+            if sla_check["resolution_breached"]:
                 ticket.resolution_breached = True
-                breach = SLABreach(
-                    ticket_id=ticket.id,
-                    breach_type="RESOLUTION",
-                    agent_id=ticket.assigned_agent_id,
-                    expected_at=ticket.resolution_due_at,
-                    actual_at=None,
-                    reason="Resolution time limit exceeded"
-                )
-                self.db.add(breach)
-                breach_count += 1
+                if (ticket.id, "RESOLUTION") not in existing_breaches:
+                    self.db.add(
+                        SLABreach(
+                            ticket_id=ticket.id,
+                            breach_type="RESOLUTION",
+                            agent_id=ticket.assigned_agent_id,
+                            expected_at=ticket.resolution_due_at,
+                            actual_at=None,
+                            reason="Resolution time limit exceeded",
+                        )
+                    )
+                    existing_breaches.add((ticket.id, "RESOLUTION"))
+                    breach_count += 1
 
             ticket.is_overdue = sla_check["is_overdue"]
 
