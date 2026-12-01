@@ -13,7 +13,7 @@ from app.models.ticket import (
 )
 from app.models.user import User
 from app.models.sla import SLAPolicy
-from app.schemas.ticket import TicketCreate, TicketStatusUpdate
+from app.schemas.ticket import TicketCreate, TicketPriorityUpdate, TicketStatusUpdate, TicketUpdate
 from app.domain.state_machine import validate_transition
 from app.domain.sla_calculator import calculate_sla_due_dates
 from app.services.routing_service import TicketRoutingService
@@ -275,3 +275,87 @@ class TicketService:
         self.db.commit()
         self.db.refresh(comment)
         return comment
+
+    def _recalculate_sla_for_priority(self, ticket: Ticket, new_priority: str) -> None:
+        sla_policy = (
+            self.db.query(SLAPolicy)
+            .filter(SLAPolicy.priority == new_priority, SLAPolicy.is_active.is_(True))
+            .first()
+        )
+        base_time = ticket.created_at or datetime.now(timezone.utc)
+        first_resp_due, res_due = calculate_sla_due_dates(base_time, new_priority, sla_policy)
+        ticket.sla_policy_id = sla_policy.id if sla_policy else None
+        ticket.first_response_due_at = first_resp_due
+        ticket.resolution_due_at = res_due
+
+    def update_ticket(self, ticket_id: int, ticket_in: TicketUpdate, actor: User) -> Ticket:
+        ticket = self.get_ticket_by_id(ticket_id, actor)
+        if actor.role_name == "EMPLOYEE":
+            if ticket.requester_id != actor.id or ticket.status in {
+                TicketStatus.RESOLVED.value,
+                TicketStatus.CLOSED.value,
+                TicketStatus.CANCELLED.value,
+            }:
+                raise PermissionDeniedError("Employees can only edit their own active tickets")
+            if ticket_in.priority is not None or ticket_in.department_id is not None:
+                raise PermissionDeniedError("Only support staff may change ticket priority or department")
+
+        changed_fields = []
+        if ticket_in.title is not None:
+            ticket.title = ticket_in.title
+            changed_fields.append("title")
+        if ticket_in.description is not None:
+            ticket.description = ticket_in.description
+            changed_fields.append("description")
+        if ticket_in.category_id is not None:
+            category = self.db.query(TicketCategory).filter(TicketCategory.id == ticket_in.category_id).first()
+            if not category:
+                raise NotFoundError("Category", str(ticket_in.category_id))
+            ticket.category_id = category.id
+            changed_fields.append("category_id")
+        if ticket_in.department_id is not None:
+            ticket.department_id = ticket_in.department_id
+            changed_fields.append("department_id")
+        if ticket_in.priority is not None:
+            new_priority = ticket_in.priority.value
+            if new_priority != ticket.priority:
+                ticket.priority = new_priority
+                self._recalculate_sla_for_priority(ticket, new_priority)
+                changed_fields.append("priority")
+
+        ticket.updated_at = datetime.now(timezone.utc)
+        if changed_fields:
+            self.db.add(
+                TicketHistory(
+                    ticket_id=ticket.id,
+                    actor_id=actor.id,
+                    event_type="UPDATED",
+                    new_value=", ".join(changed_fields),
+                    description=f"Updated fields: {', '.join(changed_fields)}",
+                )
+            )
+        self.db.commit()
+        self.db.refresh(ticket)
+        return self.get_ticket_by_id(ticket.id, actor)
+
+    def update_priority(self, ticket_id: int, priority_in: TicketPriorityUpdate, actor: User) -> Ticket:
+        ticket = self.get_ticket_by_id(ticket_id, actor)
+        old_priority = ticket.priority
+        new_priority = priority_in.priority.value
+        ticket.priority = new_priority
+        ticket.updated_at = datetime.now(timezone.utc)
+        self._recalculate_sla_for_priority(ticket, new_priority)
+
+        self.db.add(
+            TicketHistory(
+                ticket_id=ticket.id,
+                actor_id=actor.id,
+                event_type="PRIORITY_CHANGED",
+                old_value=old_priority,
+                new_value=new_priority,
+                description=priority_in.reason or f"Priority changed from {old_priority} to {new_priority}",
+            )
+        )
+        self.db.commit()
+        self.db.refresh(ticket)
+        return self.get_ticket_by_id(ticket.id, actor)

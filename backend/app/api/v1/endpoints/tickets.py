@@ -4,8 +4,8 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
 from app.schemas.ticket import (
-    TicketOut, TicketCreate, TicketDetail, TicketStatusUpdate,
-    TicketAssignRequest, CategoryOut, CategoryCreate
+    TicketOut, TicketCreate, TicketUpdate, TicketDetail, TicketStatusUpdate,
+    TicketPriorityUpdate, TicketAssignRequest, CategoryOut, CategoryCreate
 )
 from app.schemas.comment import CommentOut
 from app.schemas.attachment import AttachmentOut
@@ -203,6 +203,30 @@ def get_ticket_detail(
         attachments=formatted_attachments,
         history=formatted_history
     )
+
+
+@router.patch("/{ticket_id}", response_model=TicketOut)
+def update_ticket(
+    ticket_id: int,
+    ticket_in: TicketUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    service = TicketService(db)
+    ticket = service.update_ticket(ticket_id, ticket_in, current_user)
+    return _serialize_ticket_out(ticket)
+
+
+@router.put("/{ticket_id}/priority", response_model=TicketOut)
+def update_priority(
+    ticket_id: int,
+    priority_in: TicketPriorityUpdate,
+    current_user: User = Depends(require_permission("ticket.edit")),
+    db: Session = Depends(get_db),
+):
+    service = TicketService(db)
+    ticket = service.update_priority(ticket_id, priority_in, current_user)
+    return _serialize_ticket_out(ticket)
 
 
 @router.put("/{ticket_id}/status", response_model=TicketOut)
