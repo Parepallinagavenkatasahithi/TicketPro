@@ -23,6 +23,7 @@ from app.models.service_catalog import ServiceCatalogCategory, ServiceCatalogIte
 from app.models.custom_field import CustomField, CustomFieldValue
 from app.models.email_template import EmailTemplate
 from app.models.token import RevokedToken
+from app.models.password_reset import PasswordResetToken
 
 __all__ = [
     "User", "Role", "Permission", "RolePermission",
@@ -42,4 +43,5 @@ __all__ = [
     "ServiceCatalogCategory", "ServiceCatalogItem",
     "CustomField", "CustomFieldValue", "EmailTemplate",
     "RevokedToken",
+    "PasswordResetToken",
 ]

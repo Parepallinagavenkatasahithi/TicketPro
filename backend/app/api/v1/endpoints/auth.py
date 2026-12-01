@@ -4,7 +4,15 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.rate_limit import rate_limit_auth
-from app.schemas.auth import LoginRequest, RefreshTokenRequest, TokenResponse, UserRegister
+from app.schemas.auth import (
+    ChangePasswordRequest,
+    LoginRequest,
+    PasswordResetConfirm,
+    PasswordResetRequest,
+    RefreshTokenRequest,
+    TokenResponse,
+    UserRegister,
+)
 from app.schemas.user import UserOut
 from app.services.auth_service import AuthService
 from app.services.audit_service import AuditService
@@ -108,3 +116,40 @@ def logout(
         resource_id=str(current_user.id),
     )
     return {"message": "Successfully logged out"}
+
+
+@router.post("/change-password", status_code=status.HTTP_200_OK)
+def change_password(
+    payload: ChangePasswordRequest,
+    token: str = Depends(oauth2_scheme),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    auth_service = AuthService(db)
+    auth_service.change_password(current_user, payload.current_password, payload.new_password)
+    auth_service.revoke_token(token, expected_type="access")
+    AuditService(db).log_event(
+        action="USER_PASSWORD_CHANGED",
+        resource_type="USER",
+        actor_id=current_user.id,
+        resource_id=str(current_user.id),
+    )
+    return {"message": "Password updated successfully"}
+
+
+@router.post("/password-reset/request", status_code=status.HTTP_200_OK, dependencies=[Depends(rate_limit_auth)])
+def request_password_reset(payload: PasswordResetRequest, db: Session = Depends(get_db)):
+    AuthService(db).request_password_reset(payload.email)
+    return {"message": "If an active account matches that email, reset instructions have been issued."}
+
+
+@router.post("/password-reset/confirm", status_code=status.HTTP_200_OK, dependencies=[Depends(rate_limit_auth)])
+def confirm_password_reset(payload: PasswordResetConfirm, db: Session = Depends(get_db)):
+    user = AuthService(db).confirm_password_reset(payload.token, payload.new_password)
+    AuditService(db).log_event(
+        action="USER_PASSWORD_RESET",
+        resource_type="USER",
+        actor_id=user.id,
+        resource_id=str(user.id),
+    )
+    return {"message": "Password has been reset successfully"}

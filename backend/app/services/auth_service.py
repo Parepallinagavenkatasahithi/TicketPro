@@ -1,7 +1,10 @@
+import hashlib
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Tuple
 from sqlalchemy import func
 from sqlalchemy.orm import Session
+from app.models.password_reset import PasswordResetToken
 from app.models.token import RevokedToken
 from app.models.user import User, Role
 from app.schemas.auth import LoginRequest, UserRegister
@@ -170,3 +173,63 @@ class AuthService:
         access_token = create_access_token(user.id, extra_claims=extra_claims)
         refresh_token = create_refresh_token(user.id)
         return access_token, refresh_token
+
+    def change_password(self, user: User, current_password: str, new_password: str) -> None:
+        verified, _ = verify_and_update_password(current_password, user.hashed_password)
+        if not verified:
+            raise AuthenticationError("Current password is incorrect")
+        if current_password == new_password:
+            raise ValidationError("New password must differ from current password")
+        user.hashed_password = get_password_hash(new_password)
+        user.failed_login_attempts = 0
+        user.locked_until = None
+        self.db.commit()
+
+    def request_password_reset(self, email: str, ttl_minutes: int = 30) -> Optional[str]:
+        normalized_email = email.strip().lower()
+        user = self.db.query(User).filter(func.lower(User.email) == normalized_email).first()
+        if not user or not user.is_active:
+            return None
+        raw_token = secrets.token_urlsafe(32)
+        token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+        now = datetime.now(timezone.utc)
+        self.db.add(
+            PasswordResetToken(
+                user_id=user.id,
+                token_hash=token_hash,
+                expires_at=now + timedelta(minutes=ttl_minutes),
+                created_at=now,
+            )
+        )
+        self.db.commit()
+        return raw_token
+
+    def confirm_password_reset(self, token: str, new_password: str) -> User:
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        reset_record = (
+            self.db.query(PasswordResetToken)
+            .filter(PasswordResetToken.token_hash == token_hash)
+            .first()
+        )
+        if not reset_record or reset_record.used_at is not None:
+            raise AuthenticationError("Invalid or already used password reset token")
+
+        now = datetime.now(timezone.utc)
+        expires_at = (
+            reset_record.expires_at.replace(tzinfo=timezone.utc)
+            if reset_record.expires_at.tzinfo is None
+            else reset_record.expires_at
+        )
+        if expires_at < now:
+            raise AuthenticationError("Password reset token has expired")
+
+        user = self.db.query(User).filter(User.id == reset_record.user_id).first()
+        if not user or not user.is_active:
+            raise AuthenticationError("User account is unavailable")
+
+        user.hashed_password = get_password_hash(new_password)
+        user.failed_login_attempts = 0
+        user.locked_until = None
+        reset_record.used_at = now
+        self.db.commit()
+        return user
