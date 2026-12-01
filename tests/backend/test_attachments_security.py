@@ -1,4 +1,3 @@
-import pytest
 import io
 
 def test_upload_valid_attachment(client):
@@ -17,7 +16,7 @@ def test_upload_valid_attachment(client):
     }, headers=headers)
     t_id = t_resp.json()["id"]
 
-    file_content = b"fake image bytes data"
+    file_content = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRfake image bytes data"
     file_obj = io.BytesIO(file_content)
 
     res = client.post(
