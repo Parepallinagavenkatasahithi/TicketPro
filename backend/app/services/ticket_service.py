@@ -22,8 +22,11 @@ class TicketService:
 
     def generate_ticket_number(self) -> str:
         year = datetime.now(timezone.utc).year
-        count = self.db.query(Ticket).count() + 1
-        return f"TKT-{year}-{1000 + count}"
+        max_id = self.db.query(func.max(Ticket.id)).scalar() or 0
+        seq = 1000 + max_id + 1
+        while self.db.query(Ticket).filter(Ticket.ticket_number == f"TKT-{year}-{seq}").first():
+            seq += 1
+        return f"TKT-{year}-{seq}"
 
     def create_ticket(self, ticket_in: TicketCreate, requester: User) -> Ticket:
         category = self.db.query(TicketCategory).filter(TicketCategory.id == ticket_in.category_id).first()

@@ -4,12 +4,22 @@ from sqlalchemy.orm import Session
 from app.models.time_tracking import TimeEntry
 from app.schemas.time_tracking import TimeEntryCreate
 from app.models.user import User
+from app.core.exceptions import PermissionDeniedError, ValidationError
+from app.services.ticket_service import TicketService
+
 
 class TimeTrackingService:
     def __init__(self, db: Session):
         self.db = db
 
     def log_time(self, entry_in: TimeEntryCreate, user: User) -> TimeEntry:
+        if user.role_name == "EMPLOYEE":
+            raise PermissionDeniedError("Only support staff can log time entries")
+        if entry_in.hours_spent <= 0 or entry_in.hours_spent > 24:
+            raise ValidationError("hours_spent must be greater than 0 and at most 24")
+
+        TicketService(self.db).get_ticket_by_id(entry_in.ticket_id, user)
+
         entry = TimeEntry(
             ticket_id=entry_in.ticket_id,
             user_id=user.id,
@@ -23,5 +33,11 @@ class TimeTrackingService:
         self.db.refresh(entry)
         return entry
 
-    def get_entries_for_ticket(self, ticket_id: int) -> List[TimeEntry]:
-        return self.db.query(TimeEntry).filter(TimeEntry.ticket_id == ticket_id).order_by(TimeEntry.logged_at.desc()).all()
+    def get_entries_for_ticket(self, ticket_id: int, current_user: User) -> List[TimeEntry]:
+        TicketService(self.db).get_ticket_by_id(ticket_id, current_user)
+        return (
+            self.db.query(TimeEntry)
+            .filter(TimeEntry.ticket_id == ticket_id)
+            .order_by(TimeEntry.logged_at.desc())
+            .all()
+        )

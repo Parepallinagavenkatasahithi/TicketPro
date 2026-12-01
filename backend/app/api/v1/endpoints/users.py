@@ -1,10 +1,11 @@
 from typing import List, Optional
-from fastapi import APIRouter, Depends, status, Query
+from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 from app.core.database import get_db
+from app.core.exceptions import PermissionDeniedError
 from app.schemas.user import UserOut, UserCreate, UserUpdate
 from app.services.user_service import UserService
-from app.security.rbac import get_current_user, require_permission
+from app.security.rbac import ROLE_PERMISSIONS, get_current_user, require_permission
 from app.models.user import User
 
 router = APIRouter()
@@ -40,6 +41,9 @@ def get_user(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    perms = ROLE_PERMISSIONS.get(current_user.role_name, [])
+    if current_user.id != user_id and "employee.view" not in perms and current_user.role_name != "ADMIN":
+        raise PermissionDeniedError("You do not have permission to view other user profiles")
     service = UserService(db)
     user = service.get_user_by_id(user_id)
     return UserOut.model_validate(user)
