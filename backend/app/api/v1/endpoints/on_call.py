@@ -47,6 +47,30 @@ def list_rotations(
         ))
     return results
 
+
+@router.get("/active", response_model=List[OnCallShiftOut])
+def list_active_shifts(
+    current_user: User = Depends(require_roles(["ADMIN", "MANAGER", "AGENT"])),
+    db: Session = Depends(get_db),
+):
+    shifts = OnCallService(db).get_active_shifts()
+    return [
+        OnCallShiftOut(
+            id=s.id,
+            rotation_id=s.rotation_id,
+            user_id=s.user_id,
+            primary_user_name=s.primary_user.full_name if s.primary_user else None,
+            start_at=s.start_at,
+            end_at=s.end_at,
+            override_user_id=s.override_user_id,
+            override_user_name=s.override_user.full_name if s.override_user else None,
+            notes=s.notes,
+            created_at=s.created_at,
+        )
+        for s in shifts
+    ]
+
+
 @router.post("", response_model=OnCallRotationOut, status_code=status.HTTP_201_CREATED)
 def create_rotation(
     rot_in: OnCallRotationCreate,
