@@ -4,16 +4,20 @@ from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func, or_
 
 from app.models.ticket import (
-    Ticket, TicketCategory, TicketComment, TicketAttachment,
-    TicketHistory, TicketAssignment, TicketStatus, TicketPriority
+    Ticket,
+    TicketCategory,
+    TicketComment,
+    TicketHistory,
+    TicketAssignment,
+    TicketStatus,
 )
 from app.models.user import User
-from app.models.sla import SLAPolicy, SLABreach
-from app.schemas.ticket import TicketCreate, TicketUpdate, TicketStatusUpdate, TicketPriorityUpdate
+from app.models.sla import SLAPolicy
+from app.schemas.ticket import TicketCreate, TicketStatusUpdate
 from app.domain.state_machine import validate_transition
-from app.domain.sla_calculator import calculate_sla_due_dates, check_sla_status
+from app.domain.sla_calculator import calculate_sla_due_dates
 from app.services.routing_service import TicketRoutingService
-from app.core.exceptions import NotFoundError, PermissionDeniedError, ValidationError
+from app.core.exceptions import NotFoundError, PermissionDeniedError
 
 
 class TicketService:
@@ -39,7 +43,7 @@ class TicketService:
         # Find matching SLA policy
         sla_policy = self.db.query(SLAPolicy).filter(
             SLAPolicy.priority == ticket_in.priority.value,
-            SLAPolicy.is_active == True
+            SLAPolicy.is_active.is_(True),
         ).first()
 
         now = datetime.now(timezone.utc)
@@ -138,11 +142,32 @@ class TicketService:
             )
 
         total = query.count()
-        tickets = query.order_by(Ticket.created_at.desc()).offset(skip).limit(limit).all()
+        tickets = (
+            query.options(
+                joinedload(Ticket.category),
+                joinedload(Ticket.requester),
+                joinedload(Ticket.assigned_agent),
+                joinedload(Ticket.department),
+            )
+            .order_by(Ticket.created_at.desc())
+            .offset(skip)
+            .limit(limit)
+            .all()
+        )
         return tickets, total
 
     def get_ticket_by_id(self, ticket_id: int, current_user: User) -> Ticket:
-        ticket = self.db.query(Ticket).filter(Ticket.id == ticket_id).first()
+        ticket = (
+            self.db.query(Ticket)
+            .options(
+                joinedload(Ticket.category),
+                joinedload(Ticket.requester),
+                joinedload(Ticket.assigned_agent),
+                joinedload(Ticket.department),
+            )
+            .filter(Ticket.id == ticket_id)
+            .first()
+        )
         if not ticket:
             raise NotFoundError("Ticket", str(ticket_id))
 
