@@ -1,5 +1,6 @@
-from typing import List
+from typing import List, Optional
 from fastapi import APIRouter, Depends, status
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.schemas.service_catalog import ServiceCatalogCategoryOut, ServiceCatalogCategoryCreate, ServiceCatalogItemOut, ServiceCatalogItemCreate
@@ -8,6 +9,10 @@ from app.security.rbac import get_current_user, require_permission
 from app.models.user import User
 
 router = APIRouter()
+
+
+class CatalogFulfillmentRequest(BaseModel):
+    notes: Optional[str] = None
 
 @router.get("/categories", response_model=List[ServiceCatalogCategoryOut])
 def list_categories(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -58,3 +63,14 @@ def create_item(
     service = ServiceCatalogService(db)
     i = service.create_item(item_in)
     return ServiceCatalogItemOut.model_validate(i)
+
+
+@router.post("/items/{item_id}/request", status_code=status.HTTP_201_CREATED)
+def request_catalog_item(
+    item_id: int,
+    payload: Optional[CatalogFulfillmentRequest] = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    notes = payload.notes if payload else None
+    return ServiceCatalogService(db).request_catalog_item(item_id, current_user, notes=notes)
