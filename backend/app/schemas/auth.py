@@ -55,5 +55,15 @@ class PasswordResetConfirm(BaseModel):
         return _validate_password_strength(v)
 
 
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=4)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def check_new_password_strength(cls, v: str) -> str:
+        return _validate_password_strength(v)
+
+
 from app.schemas.user import UserOut  # noqa
 TokenResponse.model_rebuild()
