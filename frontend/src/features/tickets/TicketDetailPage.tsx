@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { apiFetch } from '../../services/api';
+import { api, apiFetch } from '../../services/api';
 import { TicketDetail, User } from '../../types';
 import { TicketStatusBadge } from '../../components/ui/TicketStatusBadge';
 import { PriorityBadge } from '../../components/ui/PriorityBadge';
@@ -30,9 +30,10 @@ export const TicketDetailPage: React.FC = () => {
   const fetchTicket = async () => {
     if (!id) return;
     try {
+      const canAssign = hasPermission('ticket.assign');
       const [tRes, uRes] = await Promise.all([
         apiFetch<TicketDetail>(`/tickets/${id}`),
-        apiFetch<User[]>('/users?role=AGENT'),
+        canAssign ? apiFetch<User[]>('/users?role=AGENT') : Promise.resolve([] as User[]),
       ]);
       setTicket(tRes);
       setSelectedStatus(tRes.status);
@@ -277,14 +278,13 @@ export const TicketDetailPage: React.FC = () => {
                           <span className="text-[10px] text-text-tertiary">{formatFileSize(att.file_size)} • Uploaded by {att.uploader_name}</span>
                         </div>
                       </div>
-                      <a
-                        href={att.storage_path}
-                        target="_blank"
-                        rel="noreferrer"
+                      <button
+                        type="button"
+                        onClick={() => api.downloadAttachment(ticket.id, att.id, att.file_name)}
                         className="text-xs text-brand-600 font-semibold hover:underline"
                       >
                         Download
-                      </a>
+                      </button>
                     </div>
                   ))}
                 </div>

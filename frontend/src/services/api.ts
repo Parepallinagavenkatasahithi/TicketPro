@@ -56,7 +56,7 @@ export async function apiFetch<T>(
       } else if (errorJson.detail) {
         errorMessage = typeof errorJson.detail === 'string' ? errorJson.detail : JSON.stringify(errorJson.detail);
       }
-    } catch (e) {
+    } catch {
       errorMessage = response.statusText;
     }
     throw new APIError(errorMessage, response.status, errorCode);
@@ -75,65 +75,64 @@ export async function apiFetch<T>(
   return response.json();
 }
 
-// API Helper Client Methods
 export const api = {
-  // Tickets
   getTickets: (params?: Record<string, string>) => {
     const query = params ? '?' + new URLSearchParams(params).toString() : '';
     return apiFetch<any[]>(`/tickets${query}`);
   },
   getTicket: (id: number) => apiFetch<any>(`/tickets/${id}`),
   createTicket: (data: any) => apiFetch<any>('/tickets', { method: 'POST', body: JSON.stringify(data) }),
-  updateTicketStatus: (id: number, status: string) => apiFetch<any>(`/tickets/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
-  assignTicket: (id: number, assigned_agent_id: number) => apiFetch<any>(`/tickets/${id}/assign`, { method: 'POST', body: JSON.stringify({ assigned_agent_id }) }),
-  addComment: (id: number, content: string, is_internal_note: boolean = false) => apiFetch<any>(`/tickets/${id}/comments`, { method: 'POST', body: JSON.stringify({ content, is_internal_note }) }),
+  updateTicketStatus: (id: number, status: string, reason?: string) =>
+    apiFetch<any>(`/tickets/${id}/status`, { method: 'PUT', body: JSON.stringify({ status, reason }) }),
+  assignTicket: (id: number, agent_id: number, reason?: string) =>
+    apiFetch<any>(`/tickets/${id}/assign`, { method: 'PUT', body: JSON.stringify({ agent_id, reason }) }),
+  addComment: (id: number, content: string, is_internal_note: boolean = false) =>
+    apiFetch<any>(`/tickets/${id}/comments`, { method: 'POST', body: JSON.stringify({ content, is_internal_note }) }),
+  downloadAttachment: async (ticketId: number, attachmentId: number, fileName: string) => {
+    const token = localStorage.getItem('ticketpro_token');
+    const headers: Record<string, string> = {};
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+    const response = await fetch(`${API_BASE_URL}/tickets/${ticketId}/attachments/${attachmentId}/download`, { headers });
+    if (!response.ok) {
+      throw new APIError('Failed to download attachment', response.status, 'DOWNLOAD_ERROR');
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  },
 
-  // Assets
   getAssets: () => apiFetch<any[]>('/assets'),
   createAsset: (data: any) => apiFetch<any>('/assets', { method: 'POST', body: JSON.stringify(data) }),
-
-  // Change Requests
   getChangeRequests: () => apiFetch<any[]>('/change-requests'),
   createChangeRequest: (data: any) => apiFetch<any>('/change-requests', { method: 'POST', body: JSON.stringify(data) }),
-
-  // Problems
   getProblems: () => apiFetch<any[]>('/problems'),
   createProblem: (data: any) => apiFetch<any>('/problems', { method: 'POST', body: JSON.stringify(data) }),
-
-  // Surveys
   getSurveys: () => apiFetch<any[]>('/surveys'),
   submitSurvey: (data: any) => apiFetch<any>('/surveys', { method: 'POST', body: JSON.stringify(data) }),
-
-  // Time Tracking
   getTimeEntries: (ticketId: number) => apiFetch<any[]>(`/time-tracking/tickets/${ticketId}`),
   logTime: (data: any) => apiFetch<any>('/time-tracking', { method: 'POST', body: JSON.stringify(data) }),
-
-  // Vendors & Licenses
   getVendors: () => apiFetch<any[]>('/vendors'),
   createVendor: (data: any) => apiFetch<any>('/vendors', { method: 'POST', body: JSON.stringify(data) }),
   getSoftwareLicenses: () => apiFetch<any[]>('/vendors/licenses'),
   createSoftwareLicense: (data: any) => apiFetch<any>('/vendors/licenses', { method: 'POST', body: JSON.stringify(data) }),
-
-  // Contracts
   getContracts: () => apiFetch<any[]>('/contracts'),
   createContract: (data: any) => apiFetch<any>('/contracts', { method: 'POST', body: JSON.stringify(data) }),
-
-  // On-Call
   getOnCallRotations: () => apiFetch<any[]>('/on-call'),
   createOnCallRotation: (data: any) => apiFetch<any>('/on-call', { method: 'POST', body: JSON.stringify(data) }),
   createOnCallShift: (data: any) => apiFetch<any>('/on-call/shifts', { method: 'POST', body: JSON.stringify(data) }),
-
-  // Service Catalog
   getServiceCatalogCategories: () => apiFetch<any[]>('/service-catalog/categories'),
   getServiceCatalogItems: () => apiFetch<any[]>('/service-catalog/items'),
-
-  // Custom Fields & Templates
   getCustomFields: (entity: string = 'TICKET') => apiFetch<any[]>(`/custom-fields?target_entity=${entity}`),
   getEmailTemplates: () => apiFetch<any[]>('/email-templates'),
-
-  // Dashboard & Analytics
   getDashboardMetrics: () => apiFetch<any>('/analytics/dashboard'),
   getTicketTrends: (days: number = 30) => apiFetch<any[]>(`/analytics/trends?days=${days}`),
-  getPriorityDistribution: () => apiFetch<any[]>('/analytics/priority-distribution')
+  getPriorityDistribution: () => apiFetch<any[]>('/analytics/priorities')
 };
-

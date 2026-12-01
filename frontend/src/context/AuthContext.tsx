@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { User, RoleName } from '../types';
+import { User } from '../types';
 import { apiFetch } from '../services/api';
 
 interface AuthContextType {
@@ -17,7 +17,13 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(() => {
     const cached = localStorage.getItem('ticketpro_user');
-    return cached ? JSON.parse(cached) : null;
+    if (!cached) return null;
+    try {
+      return JSON.parse(cached) as User;
+    } catch {
+      localStorage.removeItem('ticketpro_user');
+      return null;
+    }
   });
   const [token, setToken] = useState<string | null>(() => localStorage.getItem('ticketpro_token'));
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -32,7 +38,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const me = await apiFetch<User>('/auth/me');
         setUser(me);
         localStorage.setItem('ticketpro_user', JSON.stringify(me));
-      } catch (err) {
+      } catch {
         logout();
       } finally {
         setIsLoading(false);
@@ -70,7 +76,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!user) return false;
     if (user.role_name === 'ADMIN') return true;
     if (user.role_name === 'MANAGER') return !['settings.manage', 'audit.view'].includes(permission);
-    if (user.role_name === 'AGENT') return ['ticket.create', 'ticket.view', 'ticket.edit', 'ticket.assign', 'ticket.resolve', 'ticket.comment', 'ticket.internal_note', 'kb.manage'].includes(permission);
+    if (user.role_name === 'AGENT') {
+      return [
+        'ticket.create', 'ticket.view', 'ticket.edit', 'ticket.assign',
+        'ticket.resolve', 'ticket.comment', 'ticket.internal_note', 'kb.manage'
+      ].includes(permission);
+    }
     return ['ticket.create', 'ticket.view', 'ticket.comment', 'kb.view'].includes(permission);
   };
 

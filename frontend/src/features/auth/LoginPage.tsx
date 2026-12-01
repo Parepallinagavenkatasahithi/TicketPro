@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { Ticket, Lock, Mail, AlertCircle, ArrowRight } from 'lucide-react';
 
 export const LoginPage: React.FC = () => {
-  const [email, setEmail] = useState('admin@ticketpro.internal');
-  const [password, setPassword] = useState('Password123!');
+  const [email, setEmail] = useState(import.meta.env.DEV ? 'admin@ticketpro.internal' : '');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
@@ -27,7 +27,6 @@ export const LoginPage: React.FC = () => {
 
   const handleQuickLogin = (roleEmail: string) => {
     setEmail(roleEmail);
-    setPassword('Password123!');
   };
 
   return (
@@ -97,49 +96,50 @@ export const LoginPage: React.FC = () => {
             </button>
           </form>
 
-          {/* Demo Credentials Helper */}
-          <div className="mt-6 pt-6 border-t border-border">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-text-tertiary text-center mb-3">
-              Demo Credentials (Click to Select)
-            </p>
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <button
-                type="button"
-                onClick={() => handleQuickLogin('admin@ticketpro.internal')}
-                className="p-2 rounded-lg bg-surface-subtle border border-border text-left hover:border-brand-300"
-              >
-                <div className="font-bold text-text-primary">Admin</div>
-                <div className="text-[10px] text-text-tertiary truncate">admin@ticketpro.internal</div>
-              </button>
+          {import.meta.env.DEV && (
+            <div className="mt-6 pt-6 border-t border-border">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-text-tertiary text-center mb-3">
+                Seeded Dev Accounts (Click to Fill Email)
+              </p>
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => handleQuickLogin('admin@ticketpro.internal')}
+                  className="p-2 rounded-lg bg-surface-subtle border border-border text-left hover:border-brand-300"
+                >
+                  <div className="font-bold text-text-primary">Admin</div>
+                  <div className="text-[10px] text-text-tertiary truncate">admin@ticketpro.internal</div>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => handleQuickLogin('agent.alex@ticketpro.internal')}
-                className="p-2 rounded-lg bg-surface-subtle border border-border text-left hover:border-brand-300"
-              >
-                <div className="font-bold text-text-primary">Support Agent</div>
-                <div className="text-[10px] text-text-tertiary truncate">agent.alex@...</div>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => handleQuickLogin('agent.alex@ticketpro.internal')}
+                  className="p-2 rounded-lg bg-surface-subtle border border-border text-left hover:border-brand-300"
+                >
+                  <div className="font-bold text-text-primary">Support Agent</div>
+                  <div className="text-[10px] text-text-tertiary truncate">agent.alex@...</div>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => handleQuickLogin('it.manager@ticketpro.internal')}
-                className="p-2 rounded-lg bg-surface-subtle border border-border text-left hover:border-brand-300"
-              >
-                <div className="font-bold text-text-primary">Manager</div>
-                <div className="text-[10px] text-text-tertiary truncate">it.manager@...</div>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => handleQuickLogin('it.manager@ticketpro.internal')}
+                  className="p-2 rounded-lg bg-surface-subtle border border-border text-left hover:border-brand-300"
+                >
+                  <div className="font-bold text-text-primary">Manager</div>
+                  <div className="text-[10px] text-text-tertiary truncate">it.manager@...</div>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => handleQuickLogin('rohit.sharma@ticketpro.internal')}
-                className="p-2 rounded-lg bg-surface-subtle border border-border text-left hover:border-brand-300"
-              >
-                <div className="font-bold text-text-primary">Employee</div>
-                <div className="text-[10px] text-text-tertiary truncate">rohit.sharma@...</div>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => handleQuickLogin('brian.oconner@ticketpro.internal')}
+                  className="p-2 rounded-lg bg-surface-subtle border border-border text-left hover:border-brand-300"
+                >
+                  <div className="font-bold text-text-primary">Employee</div>
+                  <div className="text-[10px] text-text-tertiary truncate">brian.oconner@...</div>
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
     </div>
