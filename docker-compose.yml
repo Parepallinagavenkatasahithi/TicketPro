@@ -38,7 +38,8 @@ services:
       APP_ENV: ${APP_ENV:-production}
       DEBUG: ${DEBUG:-false}
       DATABASE_URL: postgresql://${POSTGRES_USER:-ticketpro_user}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@postgres:5432/${POSTGRES_DB:-ticketpro_db}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set in .env}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-["http://localhost","http://localhost:5173"]}
     depends_on:
