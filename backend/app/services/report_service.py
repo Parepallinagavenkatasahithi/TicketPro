@@ -1,9 +1,10 @@
+from collections import defaultdict
 import csv
 import io
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 from sqlalchemy.orm import Session
-from sqlalchemy import func, or_
+from sqlalchemy import case, func, or_
 
 from app.models.ticket import Ticket, TicketStatus
 from app.models.user import User
@@ -73,46 +74,50 @@ class ReportService:
 
     def get_ticket_trends(self, days: int = 7, current_user: Optional[User] = None) -> List[TicketTrendPoint]:
         days = max(1, min(days, 90))
-        points = []
         now = datetime.now(timezone.utc)
+        start_day = (now - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
         base_query = self._scoped_ticket_query(current_user)
 
+        rows = (
+            base_query.filter(Ticket.created_at >= start_day)
+            .with_entities(
+                func.date(Ticket.created_at),
+                Ticket.status,
+                Ticket.is_overdue,
+                func.count(Ticket.id),
+            )
+            .group_by(func.date(Ticket.created_at), Ticket.status, Ticket.is_overdue)
+            .all()
+        )
+
+        counts_by_day = defaultdict(lambda: {"open": 0, "in_progress": 0, "resolved": 0, "overdue": 0})
+        for day_val, status_val, is_overdue_val, cnt in rows:
+            day_key = str(day_val)[:10]
+            bucket = counts_by_day[day_key]
+            if status_val == TicketStatus.OPEN.value:
+                bucket["open"] += cnt
+            elif status_val == TicketStatus.IN_PROGRESS.value:
+                bucket["in_progress"] += cnt
+            elif status_val == TicketStatus.RESOLVED.value:
+                bucket["resolved"] += cnt
+            if is_overdue_val:
+                bucket["overdue"] += cnt
+
+        points = []
         for i in range(days - 1, -1, -1):
             day_start = (now - timedelta(days=i)).replace(hour=0, minute=0, second=0, microsecond=0)
-            day_end = day_start + timedelta(days=1)
+            day_key = day_start.strftime("%Y-%m-%d")
             day_label = day_start.strftime("%a") if days <= 7 else day_start.strftime("%b %d")
-
-            open_cnt = base_query.filter(
-                Ticket.created_at >= day_start,
-                Ticket.created_at < day_end,
-                Ticket.status == TicketStatus.OPEN.value
-            ).count()
-
-            inp_cnt = base_query.filter(
-                Ticket.created_at >= day_start,
-                Ticket.created_at < day_end,
-                Ticket.status == TicketStatus.IN_PROGRESS.value
-            ).count()
-
-            res_cnt = base_query.filter(
-                Ticket.created_at >= day_start,
-                Ticket.created_at < day_end,
-                Ticket.status == TicketStatus.RESOLVED.value
-            ).count()
-
-            ovd_cnt = base_query.filter(
-                Ticket.created_at >= day_start,
-                Ticket.created_at < day_end,
-                Ticket.is_overdue.is_(True)
-            ).count()
-
-            points.append(TicketTrendPoint(
-                date=day_label,
-                open=open_cnt,
-                in_progress=inp_cnt,
-                resolved=res_cnt,
-                overdue=ovd_cnt
-            ))
+            bucket = counts_by_day[day_key]
+            points.append(
+                TicketTrendPoint(
+                    date=day_label,
+                    open=bucket["open"],
+                    in_progress=bucket["in_progress"],
+                    resolved=bucket["resolved"],
+                    overdue=bucket["overdue"],
+                )
+            )
         return points
 
     def get_priority_distribution(self, current_user: Optional[User] = None) -> List[PriorityDistribution]:
@@ -135,21 +140,53 @@ class ReportService:
 
     def get_agent_workloads(self) -> List[AgentWorkload]:
         agents = self.db.query(User).filter(User.role_name.in_(["AGENT", "MANAGER"])).all()
+        if not agents:
+            return []
+
+        stats_rows = (
+            self.db.query(
+                Ticket.assigned_agent_id,
+                func.count(Ticket.id),
+                func.sum(case((Ticket.status == TicketStatus.IN_PROGRESS.value, 1), else_=0)),
+                func.sum(case((Ticket.status == TicketStatus.RESOLVED.value, 1), else_=0)),
+            )
+            .filter(Ticket.assigned_agent_id.isnot(None))
+            .group_by(Ticket.assigned_agent_id)
+            .all()
+        )
+        stats_by_agent = {
+            agent_id: (int(total or 0), int(inp or 0), int(res or 0))
+            for agent_id, total, inp, res in stats_rows
+        }
+
+        resolved_rows = (
+            self.db.query(Ticket.assigned_agent_id, Ticket.created_at, Ticket.resolved_at)
+            .filter(Ticket.assigned_agent_id.isnot(None), Ticket.resolved_at.isnot(None))
+            .all()
+        )
+        durations_by_agent = defaultdict(list)
+        for agent_id, created_at, resolved_at in resolved_rows:
+            if created_at and resolved_at:
+                c_dt = created_at.replace(tzinfo=timezone.utc) if created_at.tzinfo is None else created_at
+                r_dt = resolved_at.replace(tzinfo=timezone.utc) if resolved_at.tzinfo is None else resolved_at
+                hours = max(0.0, (r_dt - c_dt).total_seconds() / 3600.0)
+                durations_by_agent[agent_id].append(hours)
+
         workloads = []
-
         for agent in agents:
-            assigned = self.db.query(Ticket).filter(Ticket.assigned_agent_id == agent.id).count()
-            inp = self.db.query(Ticket).filter(Ticket.assigned_agent_id == agent.id, Ticket.status == TicketStatus.IN_PROGRESS.value).count()
-            res = self.db.query(Ticket).filter(Ticket.assigned_agent_id == agent.id, Ticket.status == TicketStatus.RESOLVED.value).count()
-
-            workloads.append(AgentWorkload(
-                agent_id=agent.id,
-                agent_name=agent.full_name,
-                assigned_count=assigned,
-                in_progress_count=inp,
-                resolved_count=res,
-                avg_resolution_hours=2.4
-            ))
+            assigned, inp, res = stats_by_agent.get(agent.id, (0, 0, 0))
+            durations = durations_by_agent.get(agent.id)
+            avg_hours = round(sum(durations) / len(durations), 2) if durations else 0.0
+            workloads.append(
+                AgentWorkload(
+                    agent_id=agent.id,
+                    agent_name=agent.full_name,
+                    assigned_count=assigned,
+                    in_progress_count=inp,
+                    resolved_count=res,
+                    avg_resolution_hours=avg_hours,
+                )
+            )
         return workloads
 
     def generate_csv_report(self) -> str:
