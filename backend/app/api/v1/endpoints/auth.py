@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Depends, status, Request
 from sqlalchemy.orm import Session
+from app.core.config import settings
 from app.core.database import get_db
-from app.schemas.auth import LoginRequest, TokenResponse, UserRegister
+from app.schemas.auth import LoginRequest, RefreshTokenRequest, TokenResponse, UserRegister
 from app.schemas.user import UserOut
 from app.services.auth_service import AuthService
 from app.services.audit_service import AuditService
@@ -16,8 +17,7 @@ def login(login_data: LoginRequest, request: Request, db: Session = Depends(get_
     auth_service = AuthService(db)
     user = auth_service.authenticate_user(login_data)
     access_token, refresh_token = auth_service.create_tokens_for_user(user)
-    
-    # Audit log
+
     audit_service = AuditService(db)
     audit_service.log_event(
         action="USER_LOGIN",
@@ -30,9 +30,32 @@ def login(login_data: LoginRequest, request: Request, db: Session = Depends(get_
     return TokenResponse(
         access_token=access_token,
         token_type="bearer",
-        expires_in=86400,
+        expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         refresh_token=refresh_token,
         user=UserOut.model_validate(user)
+    )
+
+
+@router.post("/refresh", response_model=TokenResponse)
+def refresh_token(refresh_data: RefreshTokenRequest, request: Request, db: Session = Depends(get_db)):
+    auth_service = AuthService(db)
+    user, access_token, new_refresh_token = auth_service.refresh_tokens(refresh_data.refresh_token)
+
+    audit_service = AuditService(db)
+    audit_service.log_event(
+        action="USER_TOKEN_REFRESH",
+        resource_type="USER",
+        actor_id=user.id,
+        resource_id=str(user.id),
+        ip_address=request.client.host if request.client else None,
+    )
+
+    return TokenResponse(
+        access_token=access_token,
+        token_type="bearer",
+        expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        refresh_token=new_refresh_token,
+        user=UserOut.model_validate(user),
     )
 
 

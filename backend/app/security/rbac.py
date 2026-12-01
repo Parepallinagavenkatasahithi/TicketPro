@@ -1,4 +1,4 @@
-from typing import List, Callable
+from typing import List
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
@@ -34,20 +34,22 @@ ROLE_PERMISSIONS = {
 
 
 def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
-    payload = decode_token(token)
-    if not payload or payload.get("type") != "access":
+    payload = decode_token(token, expected_type="access")
+    if not payload:
         raise AuthenticationError("Invalid or expired authentication token")
-    
-    user_id = payload.get("sub")
-    if not user_id:
-        raise AuthenticationError("Token payload missing user identifier")
-        
-    user = db.query(User).filter(User.id == int(user_id)).first()
+
+    raw_user_id = payload.get("sub")
+    try:
+        user_id = int(raw_user_id)
+    except (TypeError, ValueError):
+        raise AuthenticationError("Token payload has invalid user identifier")
+
+    user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise AuthenticationError("User account no longer exists")
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User account is deactivated")
-        
+
     return user
 
 
