@@ -53,6 +53,8 @@ class Settings(BaseSettings):
 
     # Security & Rate Limiting
     RATE_LIMIT_PER_MINUTE: int = 120
+    TRUSTED_HOSTS: List[str] = ["localhost", "127.0.0.1", "testserver", "*.ticketpro.internal"]
+    TRUSTED_PROXIES: List[str] = ["127.0.0.1", "::1"]
 
     # Email
     EMAIL_PROVIDER: str = "mock"
@@ -114,6 +116,20 @@ def validate_startup_configuration(cfg: Optional[Settings] = None) -> None:
     """Validate configuration invariants at application startup."""
     target = cfg or settings
     target.validate_security_settings()
+
+
+def extract_client_ip(
+    remote_addr: Optional[str],
+    x_forwarded_for: Optional[str],
+    trusted_proxies: Optional[List[str]] = None,
+) -> Optional[str]:
+    """Return forwarded client IP only when the immediate peer is a trusted proxy."""
+    proxies = set(trusted_proxies if trusted_proxies is not None else settings.TRUSTED_PROXIES)
+    if remote_addr and remote_addr in proxies and x_forwarded_for:
+        first_hop = x_forwarded_for.split(",")[0].strip()
+        if first_hop:
+            return first_hop
+    return remote_addr
 
 
 settings = Settings()
