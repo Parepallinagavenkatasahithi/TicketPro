@@ -14,15 +14,16 @@ class KBService:
         self.db = db
 
     def generate_slug(self, title: str) -> str:
-        slug = title.lower().strip()
-        slug = re.sub(r'[^\w\s-]', '', slug)
-        slug = re.sub(r'[\s_-]+', '-', slug)
-        
-        # Check uniqueness
-        count = self.db.query(KnowledgeBaseArticle).filter(KnowledgeBaseArticle.slug.like(f"{slug}%")).count()
-        if count > 0:
-            slug = f"{slug}-{count + 1}"
-        return slug
+        base_slug = title.lower().strip()
+        base_slug = re.sub(r"[^\w\s-]", "", base_slug)
+        base_slug = re.sub(r"[\s_-]+", "-", base_slug).strip("-") or "article"
+
+        candidate = base_slug
+        suffix = 2
+        while self.db.query(KnowledgeBaseArticle.id).filter(KnowledgeBaseArticle.slug == candidate).first():
+            candidate = f"{base_slug}-{suffix}"
+            suffix += 1
+        return candidate
 
     def list_articles(
         self,
@@ -92,3 +93,34 @@ class KBService:
         self.db.commit()
         self.db.refresh(article)
         return article
+
+    def update_article(self, article_id: int, article_in: ArticleUpdate) -> KnowledgeBaseArticle:
+        article = self.db.query(KnowledgeBaseArticle).filter(KnowledgeBaseArticle.id == article_id).first()
+        if not article:
+            raise NotFoundError("Knowledge Base Article", str(article_id))
+
+        if article_in.title is not None:
+            article.title = article_in.title
+        if article_in.content is not None:
+            article.content = article_in.content
+        if article_in.category_id is not None:
+            article.category_id = article_in.category_id
+        if article_in.tags is not None:
+            article.tags = article_in.tags
+        if article_in.status is not None:
+            normalized = article_in.status.upper()
+            if normalized not in {"DRAFT", "PUBLISHED", "ARCHIVED"}:
+                raise ValidationError("Invalid article status; expected DRAFT, PUBLISHED, or ARCHIVED")
+            article.status = normalized
+
+        article.updated_at = datetime.now(timezone.utc)
+        self.db.commit()
+        self.db.refresh(article)
+        return article
+
+    def delete_article(self, article_id: int) -> None:
+        article = self.db.query(KnowledgeBaseArticle).filter(KnowledgeBaseArticle.id == article_id).first()
+        if not article:
+            raise NotFoundError("Knowledge Base Article", str(article_id))
+        self.db.delete(article)
+        self.db.commit()
