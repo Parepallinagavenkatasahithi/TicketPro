@@ -1,11 +1,12 @@
 from typing import List, Optional
-from fastapi import APIRouter, Depends, status, Query
+from fastapi import APIRouter, Depends, Response, status, Query
 from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.exceptions import NotFoundError
 from app.schemas.ticket import (
     TicketOut, TicketCreate, TicketUpdate, TicketDetail, TicketStatusUpdate,
-    TicketPriorityUpdate, TicketAssignRequest, CategoryOut, CategoryCreate
+    TicketPriorityUpdate, TicketAssignRequest, CategoryOut, CategoryCreate, CategoryUpdate
 )
 from app.schemas.comment import CommentOut
 from app.schemas.attachment import AttachmentOut
@@ -74,6 +75,39 @@ def create_category(
     db.commit()
     db.refresh(cat)
     return CategoryOut.model_validate(cat)
+
+
+@router.put("/categories/{category_id}", response_model=CategoryOut)
+def update_category(
+    category_id: int,
+    cat_in: CategoryUpdate,
+    current_user: User = Depends(require_permission("settings.manage")),
+    db: Session = Depends(get_db),
+):
+    cat = db.query(TicketCategory).filter(TicketCategory.id == category_id).first()
+    if not cat:
+        raise NotFoundError("Category", str(category_id))
+    for field in ("name", "description", "default_priority", "default_department_id", "icon_name", "is_active"):
+        val = getattr(cat_in, field)
+        if val is not None:
+            setattr(cat, field, val)
+    db.commit()
+    db.refresh(cat)
+    return CategoryOut.model_validate(cat)
+
+
+@router.delete("/categories/{category_id}", status_code=status.HTTP_204_NO_CONTENT)
+def deactivate_category(
+    category_id: int,
+    current_user: User = Depends(require_permission("settings.manage")),
+    db: Session = Depends(get_db),
+):
+    cat = db.query(TicketCategory).filter(TicketCategory.id == category_id).first()
+    if not cat:
+        raise NotFoundError("Category", str(category_id))
+    cat.is_active = False
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("", response_model=List[TicketOut])

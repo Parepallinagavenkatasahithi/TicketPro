@@ -24,6 +24,15 @@ class CategoryCreate(BaseModel):
     icon_name: Optional[str] = "HelpCircle"
 
 
+class CategoryUpdate(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    default_priority: Optional[str] = None
+    default_department_id: Optional[int] = None
+    icon_name: Optional[str] = None
+    is_active: Optional[bool] = None
+
+
 class TicketCreate(BaseModel):
     title: str
     description: str
