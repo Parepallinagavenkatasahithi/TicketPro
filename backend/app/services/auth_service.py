@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional, Tuple
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -15,6 +15,10 @@ from app.core.security import (
 from app.core.exceptions import AuthenticationError, ValidationError
 
 
+MAX_FAILED_LOGIN_ATTEMPTS = 5
+ACCOUNT_LOCKOUT_MINUTES = 15
+
+
 class AuthService:
     def __init__(self, db: Session):
         self.db = db
@@ -24,11 +28,32 @@ class AuthService:
         user = self.db.query(User).filter(func.lower(User.email) == normalized_email).first()
         if not user:
             raise AuthenticationError("Invalid email or password")
+
+        now = datetime.now(timezone.utc)
+        if user.locked_until is not None:
+            locked_until = (
+                user.locked_until.replace(tzinfo=timezone.utc)
+                if user.locked_until.tzinfo is None
+                else user.locked_until
+            )
+            if locked_until > now:
+                raise AuthenticationError("Account temporarily locked due to repeated failed login attempts")
+            user.locked_until = None
+            user.failed_login_attempts = 0
+
         if not verify_password(login_data.password, user.hashed_password):
+            user.failed_login_attempts = (user.failed_login_attempts or 0) + 1
+            if user.failed_login_attempts >= MAX_FAILED_LOGIN_ATTEMPTS:
+                user.locked_until = now + timedelta(minutes=ACCOUNT_LOCKOUT_MINUTES)
+            self.db.commit()
             raise AuthenticationError("Invalid email or password")
+
         if not user.is_active:
             raise AuthenticationError("User account is deactivated")
-        user.last_login_at = datetime.now(timezone.utc)
+
+        user.failed_login_attempts = 0
+        user.locked_until = None
+        user.last_login_at = now
         self.db.commit()
         self.db.refresh(user)
         return user

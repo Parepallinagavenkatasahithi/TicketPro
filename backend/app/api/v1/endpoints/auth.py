@@ -3,6 +3,7 @@ from fastapi import APIRouter, Body, Depends, status, Request
 from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.rate_limit import rate_limit_auth
 from app.schemas.auth import LoginRequest, RefreshTokenRequest, TokenResponse, UserRegister
 from app.schemas.user import UserOut
 from app.services.auth_service import AuthService
@@ -13,7 +14,7 @@ from app.models.user import User
 router = APIRouter()
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post("/login", response_model=TokenResponse, dependencies=[Depends(rate_limit_auth)])
 def login(login_data: LoginRequest, request: Request, db: Session = Depends(get_db)):
     auth_service = AuthService(db)
     user = auth_service.authenticate_user(login_data)
@@ -60,7 +61,12 @@ def refresh_token(refresh_data: RefreshTokenRequest, request: Request, db: Sessi
     )
 
 
-@router.post("/register", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register",
+    response_model=UserOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit_auth)],
+)
 def register(register_data: UserRegister, request: Request, db: Session = Depends(get_db)):
     auth_service = AuthService(db)
     user = auth_service.register_user(register_data)
