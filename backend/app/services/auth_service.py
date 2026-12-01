@@ -1,7 +1,8 @@
 from datetime import datetime, timezone
-from typing import Tuple
+from typing import Optional, Tuple
 from sqlalchemy import func
 from sqlalchemy.orm import Session
+from app.models.token import RevokedToken
 from app.models.user import User, Role
 from app.schemas.auth import LoginRequest, UserRegister
 from app.core.security import (
@@ -70,10 +71,52 @@ class AuthService:
         self.db.refresh(new_user)
         return new_user
 
+    def is_token_revoked(self, jti: Optional[str]) -> bool:
+        if not jti:
+            return False
+        return self.db.query(RevokedToken.id).filter(RevokedToken.jti == jti).first() is not None
+
+    def revoke_token(self, token: str, expected_type: Optional[str] = None) -> bool:
+        payload = decode_token(token, expected_type=expected_type)
+        if not payload:
+            return False
+        jti = payload.get("jti")
+        if not jti or self.is_token_revoked(jti):
+            return False
+        exp_ts = payload.get("exp")
+        expires_at = (
+            datetime.fromtimestamp(exp_ts, tz=timezone.utc)
+            if isinstance(exp_ts, (int, float))
+            else datetime.now(timezone.utc)
+        )
+        raw_sub = payload.get("sub")
+        try:
+            user_id = int(raw_sub) if raw_sub is not None else None
+        except (TypeError, ValueError):
+            user_id = None
+
+        now = datetime.now(timezone.utc)
+        self.db.query(RevokedToken).filter(RevokedToken.expires_at < now).delete(synchronize_session=False)
+        self.db.add(
+            RevokedToken(
+                jti=jti,
+                token_type=str(payload.get("type") or "access"),
+                user_id=user_id,
+                expires_at=expires_at,
+                revoked_at=now,
+            )
+        )
+        self.db.commit()
+        return True
+
     def refresh_tokens(self, refresh_token: str) -> Tuple[User, str, str]:
         payload = decode_token(refresh_token, expected_type="refresh")
         if not payload:
             raise AuthenticationError("Invalid or expired refresh token")
+
+        jti = payload.get("jti")
+        if self.is_token_revoked(jti):
+            raise AuthenticationError("Refresh token has been revoked")
 
         raw_user_id = payload.get("sub")
         try:
@@ -85,6 +128,7 @@ class AuthService:
         if not user or not user.is_active:
             raise AuthenticationError("User account is unavailable")
 
+        self.revoke_token(refresh_token, expected_type="refresh")
         access_token, new_refresh_token = self.create_tokens_for_user(user)
         return user, access_token, new_refresh_token
 

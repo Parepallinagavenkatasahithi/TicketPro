@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends, status, Request
+from typing import Optional
+from fastapi import APIRouter, Body, Depends, status, Request
 from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
@@ -6,7 +7,7 @@ from app.schemas.auth import LoginRequest, RefreshTokenRequest, TokenResponse, U
 from app.schemas.user import UserOut
 from app.services.auth_service import AuthService
 from app.services.audit_service import AuditService
-from app.security.rbac import get_current_user
+from app.security.rbac import get_current_user, oauth2_scheme
 from app.models.user import User
 
 router = APIRouter()
@@ -82,12 +83,22 @@ def get_me(current_user: User = Depends(get_current_user)):
 
 
 @router.post("/logout")
-def logout(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def logout(
+    refresh_data: Optional[RefreshTokenRequest] = Body(default=None),
+    token: str = Depends(oauth2_scheme),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    auth_service = AuthService(db)
+    auth_service.revoke_token(token, expected_type="access")
+    if refresh_data and refresh_data.refresh_token:
+        auth_service.revoke_token(refresh_data.refresh_token, expected_type="refresh")
+
     audit_service = AuditService(db)
     audit_service.log_event(
         action="USER_LOGOUT",
         resource_type="USER",
         actor_id=current_user.id,
-        resource_id=str(current_user.id)
+        resource_id=str(current_user.id),
     )
     return {"message": "Successfully logged out"}
