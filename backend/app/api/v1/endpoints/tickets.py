@@ -1,14 +1,15 @@
 from typing import List, Optional
 from fastapi import APIRouter, Depends, status, Query
 from sqlalchemy.orm import Session
+from app.core.config import settings
 from app.core.database import get_db
 from app.schemas.ticket import (
     TicketOut, TicketCreate, TicketDetail, TicketStatusUpdate,
-    TicketPriorityUpdate, TicketAssignRequest, CategoryOut, CategoryCreate
+    TicketAssignRequest, CategoryOut, CategoryCreate
 )
 from app.schemas.comment import CommentOut
 from app.schemas.attachment import AttachmentOut
-from app.models.ticket import TicketCategory, TicketComment, TicketAttachment, TicketHistory
+from app.models.ticket import Ticket, TicketCategory, TicketComment, TicketAttachment, TicketHistory
 from app.services.ticket_service import TicketService
 from app.services.escalation_service import EscalationService
 from app.services.audit_service import AuditService
@@ -18,9 +19,41 @@ from app.models.user import User
 router = APIRouter()
 
 
+def _serialize_ticket_out(t: Ticket) -> TicketOut:
+    return TicketOut(
+        id=t.id,
+        ticket_number=t.ticket_number,
+        title=t.title,
+        description=t.description,
+        category_id=t.category_id,
+        category_name=t.category.name if t.category else None,
+        priority=t.priority,
+        status=t.status,
+        requester_id=t.requester_id,
+        requester_name=t.requester.full_name if t.requester else None,
+        requester_email=t.requester.email if t.requester else None,
+        assigned_agent_id=t.assigned_agent_id,
+        assigned_agent_name=t.assigned_agent.full_name if t.assigned_agent else None,
+        department_id=t.department_id,
+        department_name=t.department.name if t.department else None,
+        sla_policy_id=t.sla_policy_id,
+        first_response_due_at=t.first_response_due_at,
+        first_responded_at=t.first_responded_at,
+        first_response_breached=t.first_response_breached,
+        resolution_due_at=t.resolution_due_at,
+        resolved_at=t.resolved_at,
+        resolution_breached=t.resolution_breached,
+        closed_at=t.closed_at,
+        is_overdue=t.is_overdue,
+        contact_method=t.contact_method or "EMAIL",
+        created_at=t.created_at,
+        updated_at=t.updated_at,
+    )
+
+
 @router.get("/categories", response_model=List[CategoryOut])
 def get_categories(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    cats = db.query(TicketCategory).filter(TicketCategory.is_active == True).all()
+    cats = db.query(TicketCategory).filter(TicketCategory.is_active.is_(True)).all()
     return [CategoryOut.model_validate(c) for c in cats]
 
 
@@ -54,13 +87,13 @@ def list_tickets(
     search: Optional[str] = None,
     my_tickets_only: bool = False,
     is_overdue: Optional[bool] = None,
-    skip: int = 0,
-    limit: int = 100,
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=200),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     service = TicketService(db)
-    tickets, total = service.list_tickets(
+    tickets, _total = service.list_tickets(
         current_user=current_user,
         status=status,
         priority=priority,
@@ -74,39 +107,7 @@ def list_tickets(
         skip=skip,
         limit=limit
     )
-
-    results = []
-    for t in tickets:
-        results.append(TicketOut(
-            id=t.id,
-            ticket_number=t.ticket_number,
-            title=t.title,
-            description=t.description,
-            category_id=t.category_id,
-            category_name=t.category.name if t.category else None,
-            priority=t.priority,
-            status=t.status,
-            requester_id=t.requester_id,
-            requester_name=t.requester.full_name if t.requester else None,
-            requester_email=t.requester.email if t.requester else None,
-            assigned_agent_id=t.assigned_agent_id,
-            assigned_agent_name=t.assigned_agent.full_name if t.assigned_agent else None,
-            department_id=t.department_id,
-            department_name=t.department.name if t.department else None,
-            sla_policy_id=t.sla_policy_id,
-            first_response_due_at=t.first_response_due_at,
-            first_responded_at=t.first_responded_at,
-            first_response_breached=t.first_response_breached,
-            resolution_due_at=t.resolution_due_at,
-            resolved_at=t.resolved_at,
-            resolution_breached=t.resolution_breached,
-            closed_at=t.closed_at,
-            is_overdue=t.is_overdue,
-            contact_method=t.contact_method or "EMAIL",
-            created_at=t.created_at,
-            updated_at=t.updated_at
-        ))
-    return results
+    return [_serialize_ticket_out(t) for t in tickets]
 
 
 @router.post("", response_model=TicketOut, status_code=status.HTTP_201_CREATED)
@@ -125,29 +126,7 @@ def create_ticket(
         actor_id=current_user.id,
         resource_id=ticket.ticket_number
     )
-
-    return TicketOut(
-        id=ticket.id,
-        ticket_number=ticket.ticket_number,
-        title=ticket.title,
-        description=ticket.description,
-        category_id=ticket.category_id,
-        category_name=ticket.category.name if ticket.category else None,
-        priority=ticket.priority,
-        status=ticket.status,
-        requester_id=ticket.requester_id,
-        requester_name=current_user.full_name,
-        requester_email=current_user.email,
-        assigned_agent_id=ticket.assigned_agent_id,
-        assigned_agent_name=ticket.assigned_agent.full_name if ticket.assigned_agent else None,
-        department_id=ticket.department_id,
-        department_name=ticket.department.name if ticket.department else None,
-        sla_policy_id=ticket.sla_policy_id,
-        first_response_due_at=ticket.first_response_due_at,
-        resolution_due_at=ticket.resolution_due_at,
-        created_at=ticket.created_at,
-        updated_at=ticket.updated_at
-    )
+    return _serialize_ticket_out(ticket)
 
 
 @router.get("/{ticket_id}", response_model=TicketDetail)
@@ -159,15 +138,13 @@ def get_ticket_detail(
     service = TicketService(db)
     t = service.get_ticket_by_id(ticket_id, current_user)
 
-    # Filter internal notes for non-agent/admin roles (PROMPT REQUIREMENT 23, 33, 51, 73)
     comments_query = db.query(TicketComment).filter(TicketComment.ticket_id == t.id)
     if current_user.role_name == "EMPLOYEE":
-        comments_query = comments_query.filter(TicketComment.is_internal_note == False)
+        comments_query = comments_query.filter(TicketComment.is_internal_note.is_(False))
     raw_comments = comments_query.order_by(TicketComment.created_at.asc()).all()
 
-    formatted_comments = []
-    for c in raw_comments:
-        formatted_comments.append(CommentOut(
+    formatted_comments = [
+        CommentOut(
             id=c.id,
             ticket_id=c.ticket_id,
             author_id=c.author_id,
@@ -178,7 +155,9 @@ def get_ticket_detail(
             is_internal_note=c.is_internal_note,
             created_at=c.created_at,
             updated_at=c.updated_at
-        ))
+        )
+        for c in raw_comments
+    ]
 
     attachments = db.query(TicketAttachment).filter(TicketAttachment.ticket_id == t.id).all()
     formatted_attachments = [
@@ -189,14 +168,20 @@ def get_ticket_detail(
             uploader_id=att.uploader_id,
             uploader_name=att.uploader.full_name if att.uploader else "User",
             file_name=att.file_name,
-            storage_path=att.storage_path,
+            storage_path=f"{settings.API_V1_STR}/tickets/{t.id}/attachments/{att.id}/download",
             file_size=att.file_size,
             mime_type=att.mime_type,
             created_at=att.created_at
-        ) for att in attachments
+        )
+        for att in attachments
     ]
 
-    history_items = db.query(TicketHistory).filter(TicketHistory.ticket_id == t.id).order_by(TicketHistory.created_at.desc()).all()
+    history_items = (
+        db.query(TicketHistory)
+        .filter(TicketHistory.ticket_id == t.id)
+        .order_by(TicketHistory.created_at.desc())
+        .all()
+    )
     formatted_history = [
         {
             "id": h.id,
@@ -207,37 +192,13 @@ def get_ticket_detail(
             "new_value": h.new_value,
             "description": h.description,
             "created_at": h.created_at
-        } for h in history_items
+        }
+        for h in history_items
     ]
 
+    base = _serialize_ticket_out(t)
     return TicketDetail(
-        id=t.id,
-        ticket_number=t.ticket_number,
-        title=t.title,
-        description=t.description,
-        category_id=t.category_id,
-        category_name=t.category.name if t.category else None,
-        priority=t.priority,
-        status=t.status,
-        requester_id=t.requester_id,
-        requester_name=t.requester.full_name if t.requester else None,
-        requester_email=t.requester.email if t.requester else None,
-        assigned_agent_id=t.assigned_agent_id,
-        assigned_agent_name=t.assigned_agent.full_name if t.assigned_agent else None,
-        department_id=t.department_id,
-        department_name=t.department.name if t.department else None,
-        sla_policy_id=t.sla_policy_id,
-        first_response_due_at=t.first_response_due_at,
-        first_responded_at=t.first_responded_at,
-        first_response_breached=t.first_response_breached,
-        resolution_due_at=t.resolution_due_at,
-        resolved_at=t.resolved_at,
-        resolution_breached=t.resolution_breached,
-        closed_at=t.closed_at,
-        is_overdue=t.is_overdue,
-        contact_method=t.contact_method or "EMAIL",
-        created_at=t.created_at,
-        updated_at=t.updated_at,
+        **base.model_dump(),
         comments=formatted_comments,
         attachments=formatted_attachments,
         history=formatted_history
@@ -253,7 +214,7 @@ def update_status(
 ):
     service = TicketService(db)
     ticket = service.update_status(ticket_id, status_in, current_user)
-    return TicketOut.model_validate(ticket)
+    return _serialize_ticket_out(ticket)
 
 
 @router.put("/{ticket_id}/assign", response_model=TicketOut)
@@ -265,7 +226,7 @@ def assign_ticket(
 ):
     service = TicketService(db)
     ticket = service.assign_ticket(ticket_id, assign_in.agent_id, current_user, assign_in.reason)
-    return TicketOut.model_validate(ticket)
+    return _serialize_ticket_out(ticket)
 
 
 @router.post("/{ticket_id}/escalate", response_model=TicketOut)
@@ -279,4 +240,4 @@ def escalate_ticket(
     escalation_service.escalate_ticket(ticket_id, current_user, reason)
     service = TicketService(db)
     ticket = service.get_ticket_by_id(ticket_id, current_user)
-    return TicketOut.model_validate(ticket)
+    return _serialize_ticket_out(ticket)

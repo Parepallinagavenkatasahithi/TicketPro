@@ -1,16 +1,31 @@
 import os
+import re
 import uuid
 from fastapi import APIRouter, Depends, UploadFile, File, Form, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.config import settings
 from app.core.exceptions import AttachmentError, NotFoundError
 from app.schemas.attachment import AttachmentOut
-from app.models.ticket import Ticket, TicketAttachment
+from app.models.ticket import TicketAttachment
 from app.models.user import User
 from app.security.rbac import get_current_user
+from app.services.ticket_service import TicketService
 
 router = APIRouter()
+
+_SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]")
+
+
+def _sanitize_filename(raw_name: str) -> str:
+    if not raw_name or "\x00" in raw_name or ".." in raw_name:
+        raise AttachmentError("Invalid filename provided")
+    base = os.path.basename(raw_name.replace("\\", "/")).strip()
+    if not base or base in {".", ".."}:
+        raise AttachmentError("Invalid filename provided")
+    cleaned = _SAFE_FILENAME_RE.sub("_", base)
+    return cleaned[:200]
 
 
 @router.post("/tickets/{ticket_id}/attachments", response_model=AttachmentOut, status_code=status.HTTP_201_CREATED)
@@ -21,31 +36,29 @@ async def upload_attachment(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    ticket = db.query(Ticket).filter(Ticket.id == ticket_id).first()
-    if not ticket:
-        raise NotFoundError("Ticket", str(ticket_id))
+    ticket = TicketService(db).get_ticket_by_id(ticket_id, current_user)
 
-    # Sanitize and validate file extension (Section 24, 63)
-    original_filename = os.path.basename(file.filename)
-    if not original_filename:
-        raise AttachmentError("Invalid filename provided")
+    original_filename = _sanitize_filename(file.filename or "")
 
     ext = original_filename.rsplit(".", 1)[-1].lower() if "." in original_filename else ""
-    if ext not in settings.ALLOWED_EXTENSIONS:
+    if not ext or ext not in settings.ALLOWED_EXTENSIONS:
         raise AttachmentError(f"File extension '.{ext}' is not allowed")
 
-    # Read and check size
     content = await file.read()
     file_size = len(content)
+    if file_size == 0:
+        raise AttachmentError("Uploaded file cannot be empty")
+
     max_bytes = settings.MAX_FILE_SIZE_MB * 1024 * 1024
     if file_size > max_bytes:
         raise AttachmentError(f"File exceeds maximum allowed size of {settings.MAX_FILE_SIZE_MB}MB")
 
-    # Generate random UUID storage identifier (path traversal protection)
     safe_storage_name = f"{uuid.uuid4().hex}.{ext}"
-    storage_dir = settings.UPLOAD_DIR
-    os.makedirs(storage_dir, exist_ok=True)
-    full_path = os.path.join(storage_dir, safe_storage_name)
+    upload_root = os.path.realpath(settings.UPLOAD_DIR)
+    os.makedirs(upload_root, exist_ok=True)
+    full_path = os.path.realpath(os.path.join(upload_root, safe_storage_name))
+    if not full_path.startswith(upload_root + os.sep):
+        raise AttachmentError("Invalid storage target path")
 
     with open(full_path, "wb") as f:
         f.write(content)
@@ -70,8 +83,41 @@ async def upload_attachment(
         uploader_id=attachment.uploader_id,
         uploader_name=current_user.full_name,
         file_name=attachment.file_name,
-        storage_path=attachment.storage_path,
+        storage_path=f"{settings.API_V1_STR}/tickets/{ticket.id}/attachments/{attachment.id}/download",
         file_size=attachment.file_size,
         mime_type=attachment.mime_type,
         created_at=attachment.created_at
+    )
+
+
+@router.get("/tickets/{ticket_id}/attachments/{attachment_id}/download")
+def download_attachment(
+    ticket_id: int,
+    attachment_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    TicketService(db).get_ticket_by_id(ticket_id, current_user)
+    attachment = (
+        db.query(TicketAttachment)
+        .filter(TicketAttachment.id == attachment_id, TicketAttachment.ticket_id == ticket_id)
+        .first()
+    )
+    if not attachment:
+        raise NotFoundError("Attachment", str(attachment_id))
+
+    stored_name = os.path.basename(attachment.storage_path)
+    upload_root = os.path.realpath(settings.UPLOAD_DIR)
+    full_path = os.path.realpath(os.path.join(upload_root, stored_name))
+    if not full_path.startswith(upload_root + os.sep) or not os.path.isfile(full_path):
+        raise NotFoundError("Attachment file", str(attachment_id))
+
+    return FileResponse(
+        path=full_path,
+        filename=attachment.file_name,
+        media_type="application/octet-stream",
+        headers={
+            "Content-Disposition": f'attachment; filename="{_sanitize_filename(attachment.file_name)}"',
+            "X-Content-Type-Options": "nosniff",
+        },
     )
