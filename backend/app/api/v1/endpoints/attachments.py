@@ -17,6 +17,32 @@ router = APIRouter()
 
 _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]")
 
+_MAGIC_SIGNATURES = {
+    "png": (b"\x89PNG\r\n\x1a\n",),
+    "jpg": (b"\xff\xd8\xff",),
+    "jpeg": (b"\xff\xd8\xff",),
+    "gif": (b"GIF87a", b"GIF89a"),
+    "pdf": (b"%PDF-",),
+    "zip": (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"),
+    "docx": (b"PK\x03\x04",),
+    "xlsx": (b"PK\x03\x04",),
+    "gz": (b"\x1f\x8b",),
+}
+_EXECUTABLE_SIGNATURES = (b"MZ", b"\x7fELF", b"\xca\xfe\xba\xbe", b"\xcf\xfa\xed\xfe")
+_TEXT_EXTENSIONS = {"txt", "csv", "log"}
+
+
+def _validate_magic_bytes(ext: str, content: bytes) -> None:
+    if any(content.startswith(sig) for sig in _EXECUTABLE_SIGNATURES):
+        raise AttachmentError("Executable binary payloads are not permitted")
+    if ext in _MAGIC_SIGNATURES:
+        sample = content.lstrip() if ext == "pdf" else content
+        if not any(sample.startswith(sig) for sig in _MAGIC_SIGNATURES[ext]):
+            raise AttachmentError(f"File content does not match declared '.{ext}' format")
+    elif ext in _TEXT_EXTENSIONS:
+        if b"\x00" in content[:4096]:
+            raise AttachmentError(f"Binary content is not permitted for '.{ext}' files")
+
 
 def _sanitize_filename(raw_name: str) -> str:
     if not raw_name or "\x00" in raw_name or ".." in raw_name:
@@ -52,6 +78,8 @@ async def upload_attachment(
     max_bytes = settings.MAX_FILE_SIZE_MB * 1024 * 1024
     if file_size > max_bytes:
         raise AttachmentError(f"File exceeds maximum allowed size of {settings.MAX_FILE_SIZE_MB}MB")
+
+    _validate_magic_bytes(ext, content)
 
     safe_storage_name = f"{uuid.uuid4().hex}.{ext}"
     upload_root = os.path.realpath(settings.UPLOAD_DIR)
