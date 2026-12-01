@@ -48,13 +48,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [token]);
 
   const login = async (email: string, password: string) => {
-    const res = await apiFetch<{ access_token: string; user: User }>('/auth/login', {
+    const res = await apiFetch<{ access_token: string; refresh_token?: string; user: User }>('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     });
     setToken(res.access_token);
     setUser(res.user);
     localStorage.setItem('ticketpro_token', res.access_token);
+    if (res.refresh_token) {
+      localStorage.setItem('ticketpro_refresh_token', res.refresh_token);
+    }
     localStorage.setItem('ticketpro_user', JSON.stringify(res.user));
   };
 
@@ -69,6 +72,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setToken(null);
     setUser(null);
     localStorage.removeItem('ticketpro_token');
+    localStorage.removeItem('ticketpro_refresh_token');
     localStorage.removeItem('ticketpro_user');
   };
 

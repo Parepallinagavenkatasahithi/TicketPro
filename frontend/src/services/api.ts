@@ -11,9 +11,53 @@ export class APIError extends Error {
   }
 }
 
+let refreshPromise: Promise<string | null> | null = null;
+
+async function tryRefreshAccessToken(): Promise<string | null> {
+  const refreshToken = localStorage.getItem('ticketpro_refresh_token');
+  if (!refreshToken) return null;
+
+  if (!refreshPromise) {
+    refreshPromise = (async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ refresh_token: refreshToken }),
+        });
+        if (!res.ok) return null;
+        const data = await res.json();
+        if (data.access_token) {
+          localStorage.setItem('ticketpro_token', data.access_token);
+          if (data.refresh_token) {
+            localStorage.setItem('ticketpro_refresh_token', data.refresh_token);
+          }
+          return data.access_token as string;
+        }
+        return null;
+      } catch {
+        return null;
+      } finally {
+        refreshPromise = null;
+      }
+    })();
+  }
+  return refreshPromise;
+}
+
+function clearSessionAndRedirect(): void {
+  localStorage.removeItem('ticketpro_token');
+  localStorage.removeItem('ticketpro_refresh_token');
+  localStorage.removeItem('ticketpro_user');
+  if (!window.location.pathname.includes('/login')) {
+    window.location.href = '/login';
+  }
+}
+
 export async function apiFetch<T>(
   endpoint: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  _retried: boolean = false
 ): Promise<T> {
   const token = localStorage.getItem('ticketpro_token');
 
@@ -38,11 +82,24 @@ export async function apiFetch<T>(
   });
 
   if (response.status === 401) {
-    localStorage.removeItem('ticketpro_token');
-    localStorage.removeItem('ticketpro_user');
-    if (!window.location.pathname.includes('/login')) {
-      window.location.href = '/login';
+    const isAuthEndpoint = endpoint.startsWith('/auth/login') || endpoint.startsWith('/auth/refresh');
+    if (!_retried && !isAuthEndpoint) {
+      const nextToken = await tryRefreshAccessToken();
+      if (nextToken) {
+        return apiFetch<T>(
+          endpoint,
+          {
+            ...options,
+            headers: {
+              ...((options.headers as Record<string, string>) || {}),
+              Authorization: `Bearer ${nextToken}`,
+            },
+          },
+          true
+        );
+      }
     }
+    clearSessionAndRedirect();
   }
 
   if (!response.ok) {

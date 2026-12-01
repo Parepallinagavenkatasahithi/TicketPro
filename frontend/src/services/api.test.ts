@@ -78,4 +78,43 @@ describe('API client service', () => {
       message: 'Permission denied',
     });
   });
+
+  it('automatically refreshes expired token on 401 and retries original request', async () => {
+    localStorage.setItem('ticketpro_token', 'expired-access');
+    localStorage.setItem('ticketpro_refresh_token', 'valid-refresh');
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/v1/auth/refresh') {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({ access_token: 'fresh-access', refresh_token: 'fresh-refresh' }),
+        };
+      }
+      if (fetchMock.mock.calls.length === 1) {
+        return {
+          ok: false,
+          status: 401,
+          statusText: 'Unauthorized',
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({ error: { message: 'Token expired', code: 'AUTHENTICATION_FAILED' } }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({ id: 99, title: 'Refreshed payload' }),
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const data = await apiFetch<{ id: number; title: string }>('/tickets/99');
+    expect(data.title).toBe('Refreshed payload');
+    expect(localStorage.getItem('ticketpro_token')).toBe('fresh-access');
+    expect(localStorage.getItem('ticketpro_refresh_token')).toBe('fresh-refresh');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
 });
