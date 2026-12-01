@@ -1,6 +1,7 @@
 from typing import List
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.orm import Session
+from app.api.deps import PaginationParams
 from app.core.database import get_db
 from app.schemas.vendor import VendorOut, VendorCreate, SoftwareLicenseOut, SoftwareLicenseCreate
 from app.services.vendor_service import VendorService
@@ -12,11 +13,15 @@ router = APIRouter()
 
 @router.get("", response_model=List[VendorOut])
 def list_vendors(
+    response: Response,
+    pagination: PaginationParams = Depends(),
     current_user: User = Depends(require_roles(["ADMIN", "MANAGER", "AGENT"])),
     db: Session = Depends(get_db),
 ):
     service = VendorService(db)
-    vendors = service.list_vendors()
+    total = service.count_vendors()
+    vendors = service.list_vendors(skip=pagination.skip, limit=pagination.limit)
+    response.headers["X-Total-Count"] = str(total)
     return [VendorOut.model_validate(v) for v in vendors]
 
 @router.post("", response_model=VendorOut, status_code=status.HTTP_201_CREATED)
@@ -31,11 +36,15 @@ def create_vendor(
 
 @router.get("/licenses", response_model=List[SoftwareLicenseOut])
 def list_licenses(
+    response: Response,
+    pagination: PaginationParams = Depends(),
     current_user: User = Depends(require_roles(["ADMIN", "MANAGER", "AGENT"])),
     db: Session = Depends(get_db),
 ):
     service = VendorService(db)
-    lics = service.list_licenses()
+    total = service.count_licenses()
+    lics = service.list_licenses(skip=pagination.skip, limit=pagination.limit)
+    response.headers["X-Total-Count"] = str(total)
     results = []
     for lic in lics:
         results.append(SoftwareLicenseOut(
