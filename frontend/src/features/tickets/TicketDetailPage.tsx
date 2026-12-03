@@ -7,8 +7,8 @@ import { TicketStatusBadge } from '../../components/ui/TicketStatusBadge';
 import { PriorityBadge } from '../../components/ui/PriorityBadge';
 import { SLABadge } from '../../components/ui/SLABadge';
 import {
-  ArrowLeft, Clock, User as UserIcon, Send, Lock, Paperclip,
-  CheckCircle, RefreshCw, AlertTriangle, ShieldAlert, FileText, History
+  ArrowLeft, Clock, Send, Lock, Paperclip,
+  AlertTriangle, Upload, AlertCircle, CheckCircle2
 } from 'lucide-react';
 import { formatDate, formatTimeAgo, formatFileSize } from '../../lib/utils';
 
@@ -24,8 +24,12 @@ export const TicketDetailPage: React.FC = () => {
   const [isInternalNote, setIsInternalNote] = useState(false);
   const [selectedAgentId, setSelectedAgentId] = useState<number | ''>('');
   const [selectedStatus, setSelectedStatus] = useState<string>('');
+  const [selectedPriority, setSelectedPriority] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [submittingComment, setSubmittingComment] = useState(false);
+  const [uploadingFile, setUploadingFile] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
   const fetchTicket = async () => {
     if (!id) return;
@@ -37,6 +41,7 @@ export const TicketDetailPage: React.FC = () => {
       ]);
       setTicket(tRes);
       setSelectedStatus(tRes.status);
+      setSelectedPriority(tRes.priority);
       setSelectedAgentId(tRes.assigned_agent_id || '');
       setAgents(uRes || []);
     } catch (err) {
@@ -59,6 +64,8 @@ export const TicketDetailPage: React.FC = () => {
     if (!commentText.trim()) return;
 
     setSubmittingComment(true);
+    setActionError(null);
+    setActionSuccess(null);
     try {
       await apiFetch(`/tickets/${ticket.id}/comments`, {
         method: 'POST',
@@ -68,44 +75,108 @@ export const TicketDetailPage: React.FC = () => {
         }),
       });
       setCommentText('');
-      fetchTicket();
+      setActionSuccess('Comment posted.');
+      await fetchTicket();
     } catch (err: any) {
-      alert(err.message || 'Failed to post comment');
+      setActionError(err.message || 'Failed to post comment');
     } finally {
       setSubmittingComment(false);
     }
   };
 
   const handleStatusChange = async (newStatus: string) => {
+    setActionError(null);
+    setActionSuccess(null);
     try {
       await apiFetch(`/tickets/${ticket.id}/status`, {
         method: 'PUT',
         body: JSON.stringify({ status: newStatus }),
       });
-      fetchTicket();
+      setActionSuccess(`Status updated to ${newStatus}.`);
+      await fetchTicket();
     } catch (err: any) {
-      alert(err.message || 'Status transition failed');
+      setActionError(err.message || 'Status transition failed');
+    }
+  };
+
+  const handlePriorityChange = async (newPriority: string) => {
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      await apiFetch(`/tickets/${ticket.id}/priority`, {
+        method: 'PUT',
+        body: JSON.stringify({ priority: newPriority }),
+      });
+      setActionSuccess(`Priority updated to ${newPriority}.`);
+      await fetchTicket();
+    } catch (err: any) {
+      setActionError(err.message || 'Priority update failed');
     }
   };
 
   const handleAssignAgent = async (agentId: number) => {
+    setActionError(null);
+    setActionSuccess(null);
     try {
       await apiFetch(`/tickets/${ticket.id}/assign`, {
         method: 'PUT',
         body: JSON.stringify({ agent_id: agentId }),
       });
-      fetchTicket();
+      setActionSuccess('Agent assigned.');
+      await fetchTicket();
     } catch (err: any) {
-      alert(err.message || 'Assignment failed');
+      setActionError(err.message || 'Assignment failed');
     }
   };
 
   const handleEscalate = async () => {
+    setActionError(null);
+    setActionSuccess(null);
     try {
       await apiFetch(`/tickets/${ticket.id}/escalate`, { method: 'POST' });
-      fetchTicket();
+      setActionSuccess('Ticket escalated.');
+      await fetchTicket();
     } catch (err: any) {
-      alert(err.message || 'Escalation failed');
+      setActionError(err.message || 'Escalation failed');
+    }
+  };
+
+  const handleAttachmentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingFile(true);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const token = localStorage.getItem('ticketpro_token');
+      const headers: Record<string, string> = {};
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+      const res = await fetch(`/api/v1/tickets/${ticket.id}/attachments`, {
+        method: 'POST',
+        headers,
+        body: formData,
+      });
+      if (!res.ok) {
+        let message = 'Attachment upload failed';
+        try {
+          const payload = await res.json();
+          message = payload?.error?.message || payload?.detail || message;
+        } catch {
+          message = res.statusText || message;
+        }
+        throw new Error(message);
+      }
+      setActionSuccess(`Uploaded "${file.name}".`);
+      await fetchTicket();
+    } catch (err: any) {
+      setActionError(err.message || 'Attachment upload failed');
+    } finally {
+      setUploadingFile(false);
+      e.target.value = '';
     }
   };
 
@@ -116,6 +187,8 @@ export const TicketDetailPage: React.FC = () => {
       {/* Header & Back button */}
       <div className="flex items-center space-x-3">
         <button
+          type="button"
+          aria-label="Back to tickets"
           onClick={() => navigate('/tickets')}
           className="p-2 rounded-xl bg-surface border border-border text-text-secondary hover:text-text-primary shadow-sm"
         >
@@ -130,6 +203,26 @@ export const TicketDetailPage: React.FC = () => {
           <h1 className="text-xl font-bold text-text-primary tracking-tight mt-0.5">{ticket.title}</h1>
         </div>
       </div>
+
+      {actionError && (
+        <div
+          role="alert"
+          className="flex items-center space-x-2 px-4 py-3 rounded-xl border border-danger/30 bg-danger-light text-danger-dark text-xs font-medium"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{actionError}</span>
+        </div>
+      )}
+
+      {actionSuccess && (
+        <div
+          role="status"
+          className="flex items-center space-x-2 px-4 py-3 rounded-xl border border-success/30 bg-success-light text-success-dark text-xs font-medium"
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{actionSuccess}</span>
+        </div>
+      )}
 
       {/* Main Workspace Grid (Section 96) */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -268,25 +361,46 @@ export const TicketDetailPage: React.FC = () => {
 
               {/* Attachments Tab */}
               {activeTab === 'attachments' && (
-                <div className="space-y-3">
-                  {ticket.attachments.map((att) => (
-                    <div key={att.id} className="flex items-center justify-between p-3 rounded-xl bg-surface-subtle border border-border text-xs">
-                      <div className="flex items-center space-x-3">
-                        <Paperclip className="w-4 h-4 text-brand-500" />
-                        <div>
-                          <p className="font-medium text-text-primary">{att.file_name}</p>
-                          <span className="text-[10px] text-text-tertiary">{formatFileSize(att.file_size)} • Uploaded by {att.uploader_name}</span>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => api.downloadAttachment(ticket.id, att.id, att.file_name)}
-                        className="text-xs text-brand-600 font-semibold hover:underline"
-                      >
-                        Download
-                      </button>
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-dashed border-border bg-surface-subtle">
+                    <div className="text-xs text-text-secondary">
+                      Attach logs, screenshots, or documents (.png, .jpg, .pdf, .txt, .csv, .log)
                     </div>
-                  ))}
+                    <label className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-brand text-white text-xs font-semibold cursor-pointer hover:bg-brand-600">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{uploadingFile ? 'Uploading...' : 'Upload File'}</span>
+                      <input
+                        type="file"
+                        aria-label="Upload attachment"
+                        disabled={uploadingFile}
+                        onChange={handleAttachmentUpload}
+                        className="sr-only"
+                      />
+                    </label>
+                  </div>
+
+                  {ticket.attachments.length === 0 ? (
+                    <p className="text-xs text-text-tertiary text-center py-4">No attachments uploaded yet.</p>
+                  ) : (
+                    ticket.attachments.map((att) => (
+                      <div key={att.id} className="flex items-center justify-between p-3 rounded-xl bg-surface-subtle border border-border text-xs">
+                        <div className="flex items-center space-x-3">
+                          <Paperclip className="w-4 h-4 text-brand-500" />
+                          <div>
+                            <p className="font-medium text-text-primary">{att.file_name}</p>
+                            <span className="text-[10px] text-text-tertiary">{formatFileSize(att.file_size)} • Uploaded by {att.uploader_name}</span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => api.downloadAttachment(ticket.id, att.id, att.file_name)}
+                          className="text-xs text-brand-600 font-semibold hover:underline"
+                        >
+                          Download
+                        </button>
+                      </div>
+                    ))
+                  )}
                 </div>
               )}
             </div>
@@ -301,8 +415,9 @@ export const TicketDetailPage: React.FC = () => {
 
             {/* Change Status */}
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">Ticket Status</label>
+              <label htmlFor="ticket-status-select" className="block text-xs font-semibold text-text-secondary mb-1">Ticket Status</label>
               <select
+                id="ticket-status-select"
                 value={selectedStatus}
                 onChange={(e) => {
                   setSelectedStatus(e.target.value);
@@ -320,6 +435,27 @@ export const TicketDetailPage: React.FC = () => {
                 <option value="REOPENED">REOPENED</option>
               </select>
             </div>
+
+            {/* Change Priority */}
+            {hasPermission('ticket.edit') && (
+              <div>
+                <label htmlFor="ticket-priority-select" className="block text-xs font-semibold text-text-secondary mb-1">Ticket Priority</label>
+                <select
+                  id="ticket-priority-select"
+                  value={selectedPriority}
+                  onChange={(e) => {
+                    setSelectedPriority(e.target.value);
+                    handlePriorityChange(e.target.value);
+                  }}
+                  className="w-full px-3 py-2 bg-surface-subtle border border-border rounded-xl text-xs font-semibold text-text-primary focus:outline-none"
+                >
+                  <option value="LOW">LOW</option>
+                  <option value="MEDIUM">MEDIUM</option>
+                  <option value="HIGH">HIGH</option>
+                  <option value="CRITICAL">CRITICAL</option>
+                </select>
+              </div>
+            )}
 
             {/* Assign Agent */}
             {hasPermission('ticket.assign') && (
