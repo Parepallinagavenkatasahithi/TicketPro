@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { Search, Bell, Menu, Sun, Moon, Check, Ticket, AlertTriangle } from 'lucide-react';
+import { Search, Bell, Menu, Check } from 'lucide-react';
 import { apiFetch } from '../../services/api';
 import { NotificationItem } from '../../types';
 import { formatTimeAgo } from '../../lib/utils';
@@ -16,9 +16,11 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, onOpenSearch })
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
 
+  const userId = user?.id;
+
   useEffect(() => {
     const fetchNotifications = async () => {
-      if (!user) return;
+      if (!userId) return;
       try {
         const data = await apiFetch<NotificationItem[]>('/notifications?limit=10');
         setNotifications(data || []);
@@ -29,14 +31,36 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, onOpenSearch })
     fetchNotifications();
     const interval = setInterval(fetchNotifications, 30000);
     return () => clearInterval(interval);
-  }, [user]);
+  }, [userId]);
 
-  const unreadCount = notifications.filter(n => !n.is_read).length;
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowNotifications(false);
+        setShowProfileMenu(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  const unreadCount = notifications.filter((n) => !n.is_read).length;
 
   const markAllRead = async () => {
     try {
       await apiFetch('/notifications/read-all', { method: 'PUT' });
-      setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
+      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const markNotificationRead = async (notificationId: number) => {
+    try {
+      await apiFetch(`/notifications/${notificationId}/read`, { method: 'PUT' });
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === notificationId ? { ...n, is_read: true } : n)),
+      );
     } catch (err) {
       console.error(err);
     }
@@ -47,7 +71,9 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, onOpenSearch })
       {/* Left items */}
       <div className="flex items-center space-x-4">
         <button
+          type="button"
           onClick={onToggleSidebar}
+          aria-label="Toggle navigation"
           className="p-2 rounded-lg text-text-secondary hover:bg-surface-subtle hover:text-text-primary"
         >
           <Menu className="w-5 h-5" />
@@ -55,6 +81,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, onOpenSearch })
 
         {/* Global Search trigger */}
         <button
+          type="button"
           id="global-search-trigger"
           onClick={onOpenSearch}
           className="hidden sm:flex items-center space-x-3 w-64 md:w-80 px-3.5 py-2 rounded-xl bg-surface-subtle border border-border text-text-tertiary text-sm hover:border-brand-300 transition-colors"
@@ -71,7 +98,9 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, onOpenSearch })
       <div className="flex items-center space-x-3">
         {/* Mobile Search Button */}
         <button
+          type="button"
           onClick={onOpenSearch}
+          aria-label="Search tickets and employees"
           className="sm:hidden p-2 rounded-lg text-text-secondary hover:bg-surface-subtle"
         >
           <Search className="w-5 h-5" />
@@ -80,7 +109,14 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, onOpenSearch })
         {/* Notifications Dropdown */}
         <div className="relative">
           <button
-            onClick={() => setShowNotifications(!showNotifications)}
+            type="button"
+            onClick={() => {
+              setShowNotifications(!showNotifications);
+              setShowProfileMenu(false);
+            }}
+            aria-label="Open notifications"
+            aria-expanded={showNotifications}
+            aria-haspopup="true"
             className="relative p-2 rounded-lg text-text-secondary hover:bg-surface-subtle hover:text-text-primary transition-colors"
           >
             <Bell className="w-5 h-5" />
@@ -92,7 +128,11 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, onOpenSearch })
           </button>
 
           {showNotifications && (
-            <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-surface rounded-2xl shadow-dropdown border border-border p-4 z-50 animate-in fade-in slide-in-from-top-2">
+            <div
+              role="region"
+              aria-label="Notifications"
+              className="absolute right-0 mt-2 w-80 sm:w-96 bg-surface rounded-2xl shadow-dropdown border border-border p-4 z-50 animate-in fade-in slide-in-from-top-2"
+            >
               <div className="flex items-center justify-between border-b border-border pb-3 mb-3">
                 <div className="flex items-center space-x-2">
                   <span className="font-bold text-sm text-text-primary">Notifications</span>
@@ -104,6 +144,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, onOpenSearch })
                 </div>
                 {unreadCount > 0 && (
                   <button
+                    type="button"
                     onClick={markAllRead}
                     className="text-xs text-brand-600 font-semibold hover:underline flex items-center"
                   >
@@ -125,11 +166,23 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, onOpenSearch })
                           : 'bg-brand-50/50 border-brand-200 text-text-primary font-medium'
                       }`}
                     >
-                      <div className="flex items-start justify-between">
+                      <div className="flex items-start justify-between gap-2">
                         <span className="font-bold text-text-primary">{n.title}</span>
-                        <span className="text-[10px] text-text-tertiary">{formatTimeAgo(n.created_at)}</span>
+                        <span className="text-[10px] text-text-tertiary shrink-0">
+                          {formatTimeAgo(n.created_at)}
+                        </span>
                       </div>
                       <p className="text-text-secondary mt-1 line-clamp-2">{n.message}</p>
+                      {!n.is_read && (
+                        <button
+                          type="button"
+                          onClick={() => markNotificationRead(n.id)}
+                          aria-label={`Mark notification ${n.id} as read`}
+                          className="mt-1.5 inline-flex items-center text-[11px] font-semibold text-brand-600 hover:underline"
+                        >
+                          <Check className="w-3 h-3 mr-1" /> Mark read
+                        </button>
+                      )}
                     </div>
                   ))
                 )}
@@ -141,7 +194,14 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, onOpenSearch })
         {/* User Avatar Menu */}
         <div className="relative">
           <button
-            onClick={() => setShowProfileMenu(!showProfileMenu)}
+            type="button"
+            onClick={() => {
+              setShowProfileMenu(!showProfileMenu);
+              setShowNotifications(false);
+            }}
+            aria-label="Open user menu"
+            aria-expanded={showProfileMenu}
+            aria-haspopup="true"
             className="flex items-center space-x-2 p-1 rounded-xl hover:bg-surface-subtle transition-colors"
           >
             <div className="w-9 h-9 rounded-full bg-brand-500 text-white font-bold flex items-center justify-center text-sm shadow-sm">
@@ -159,6 +219,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, onOpenSearch })
                 </span>
               </div>
               <button
+                type="button"
                 onClick={() => {
                   setShowProfileMenu(false);
                   logout();
