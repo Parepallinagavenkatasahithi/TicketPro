@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search, Ticket as TicketIcon, User as UserIcon, BookOpen, X } from 'lucide-react';
 import { apiFetch } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import { Ticket, User, KBArticle } from '../../types';
 
 interface GlobalSearchModalProps {
@@ -10,6 +11,9 @@ interface GlobalSearchModalProps {
 }
 
 export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ isOpen, onClose }) => {
+  const { hasPermission } = useAuth();
+  const canViewUsers = hasPermission('employee.view');
+
   const [query, setQuery] = useState('');
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [users, setUsers] = useState<User[]>([]);
@@ -23,7 +27,6 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ isOpen, on
         e.preventDefault();
         if (isOpen) onClose();
         else {
-          // Open search modal
           const searchBtn = document.getElementById('global-search-trigger');
           if (searchBtn) searchBtn.click();
         }
@@ -44,44 +47,73 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ isOpen, on
       return;
     }
 
+    const controller = new AbortController();
+    let active = true;
+
     const timer = setTimeout(async () => {
       setIsLoading(true);
       try {
+        const encoded = encodeURIComponent(query);
         const [tRes, uRes, kbRes] = await Promise.all([
-          apiFetch<Ticket[]>(`/tickets?search=${encodeURIComponent(query)}&limit=5`),
-          apiFetch<User[]>(`/users?search=${encodeURIComponent(query)}`),
-          apiFetch<KBArticle[]>(`/knowledge-base?search=${encodeURIComponent(query)}&limit=3`),
+          apiFetch<Ticket[]>(`/tickets?search=${encoded}&limit=5`, { signal: controller.signal }),
+          canViewUsers
+            ? apiFetch<User[]>(`/users?search=${encoded}`, { signal: controller.signal })
+            : Promise.resolve([] as User[]),
+          apiFetch<KBArticle[]>(`/knowledge-base?search=${encoded}&limit=3`, {
+            signal: controller.signal,
+          }),
         ]);
+        if (!active) return;
         setTickets(tRes || []);
         setUsers(uRes || []);
         setKbArticles(kbRes || []);
-      } catch (err) {
-        console.error(err);
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') {
+          console.error(err);
+        }
       } finally {
-        setIsLoading(false);
+        if (active) setIsLoading(false);
       }
     }, 300);
 
-    return () => clearTimeout(timer);
-  }, [query]);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, canViewUsers]);
 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-text-primary/40 backdrop-blur-sm p-4 sm:p-6 md:p-20">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Global search"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 overflow-y-auto bg-text-primary/40 backdrop-blur-sm p-4 sm:p-6 md:p-20"
+    >
       <div className="mx-auto max-w-2xl transform overflow-hidden rounded-2xl bg-surface shadow-2xl transition-all border border-border">
         {/* Search Header */}
         <div className="relative flex items-center border-b border-border px-4 py-3">
           <Search className="w-5 h-5 text-text-tertiary mr-3" />
           <input
             type="text"
+            aria-label="Search tickets, employees, and knowledge base"
             className="w-full bg-transparent text-sm text-text-primary placeholder-text-tertiary focus:outline-none"
             placeholder="Search tickets, employees, departments, knowledge base... (Esc to close)"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             autoFocus
           />
-          <button onClick={onClose} className="p-1 rounded-md text-text-tertiary hover:text-text-primary">
+          <button
+            type="button"
+            aria-label="Close search"
+            onClick={onClose}
+            className="p-1 rounded-md text-text-tertiary hover:text-text-primary"
+          >
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -102,13 +134,14 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ isOpen, on
               <div className="text-xs font-semibold text-text-tertiary uppercase tracking-wider mb-2">Tickets</div>
               <div className="space-y-1">
                 {tickets.map((t) => (
-                  <div
+                  <button
                     key={t.id}
+                    type="button"
                     onClick={() => {
                       navigate(`/tickets/${t.id}`);
                       onClose();
                     }}
-                    className="flex items-center justify-between p-2.5 rounded-lg hover:bg-surface-subtle cursor-pointer"
+                    className="w-full text-left flex items-center justify-between p-2.5 rounded-lg hover:bg-surface-subtle cursor-pointer"
                   >
                     <div className="flex items-center space-x-3">
                       <TicketIcon className="w-4 h-4 text-brand-500" />
@@ -118,7 +151,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ isOpen, on
                       </div>
                     </div>
                     <span className="text-xs text-text-tertiary">{t.status}</span>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>
@@ -130,13 +163,14 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ isOpen, on
               <div className="text-xs font-semibold text-text-tertiary uppercase tracking-wider mb-2">Employees</div>
               <div className="space-y-1">
                 {users.map((u) => (
-                  <div
+                  <button
                     key={u.id}
+                    type="button"
                     onClick={() => {
-                      navigate(`/employees`);
+                      navigate('/employees');
                       onClose();
                     }}
-                    className="flex items-center justify-between p-2.5 rounded-lg hover:bg-surface-subtle cursor-pointer"
+                    className="w-full text-left flex items-center justify-between p-2.5 rounded-lg hover:bg-surface-subtle cursor-pointer"
                   >
                     <div className="flex items-center space-x-3">
                       <UserIcon className="w-4 h-4 text-info-dark" />
@@ -146,7 +180,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ isOpen, on
                       </div>
                     </div>
                     <span className="text-xs font-semibold text-brand-600">{u.role_name}</span>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>
@@ -158,20 +192,21 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ isOpen, on
               <div className="text-xs font-semibold text-text-tertiary uppercase tracking-wider mb-2">Knowledge Base</div>
               <div className="space-y-1">
                 {kbArticles.map((kb) => (
-                  <div
+                  <button
                     key={kb.id}
+                    type="button"
                     onClick={() => {
                       navigate(`/knowledge-base/${kb.slug}`);
                       onClose();
                     }}
-                    className="flex items-center justify-between p-2.5 rounded-lg hover:bg-surface-subtle cursor-pointer"
+                    className="w-full text-left flex items-center justify-between p-2.5 rounded-lg hover:bg-surface-subtle cursor-pointer"
                   >
                     <div className="flex items-center space-x-3">
                       <BookOpen className="w-4 h-4 text-success-dark" />
                       <span className="text-sm font-medium text-text-primary">{kb.title}</span>
                     </div>
                     <span className="text-xs text-text-tertiary">{kb.view_count} views</span>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>
