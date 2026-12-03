@@ -42,7 +42,10 @@ export const LoginPage: React.FC = () => {
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
         <div className="bg-surface py-8 px-6 shadow-card rounded-2xl border border-border sm:px-10">
           {error && (
-            <div className="mb-4 p-3 rounded-xl bg-danger-light border border-danger/30 text-danger-dark text-xs flex items-center">
+            <div
+              role="alert"
+              className="mb-4 p-3 rounded-xl bg-danger-light border border-danger/30 text-danger-dark text-xs flex items-center"
+            >
               <AlertCircle className="w-4 h-4 mr-2 flex-shrink-0" />
               <span>{error}</span>
             </div>
@@ -50,7 +53,10 @@ export const LoginPage: React.FC = () => {
 
           <form className="space-y-5" onSubmit={handleSubmit}>
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-text-secondary mb-1">
+              <label
+                htmlFor="login-email"
+                className="block text-xs font-semibold uppercase tracking-wider text-text-secondary mb-1"
+              >
                 Corporate Email Address
               </label>
               <div className="relative rounded-xl shadow-sm">
@@ -58,6 +64,7 @@ export const LoginPage: React.FC = () => {
                   <Mail className="h-4 w-4 text-text-tertiary" />
                 </div>
                 <input
+                  id="login-email"
                   type="email"
                   required
                   value={email}
@@ -69,7 +76,10 @@ export const LoginPage: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-text-secondary mb-1">
+              <label
+                htmlFor="login-password"
+                className="block text-xs font-semibold uppercase tracking-wider text-text-secondary mb-1"
+              >
                 Password
               </label>
               <div className="relative rounded-xl shadow-sm">
@@ -77,6 +87,7 @@ export const LoginPage: React.FC = () => {
                   <Lock className="h-4 w-4 text-text-tertiary" />
                 </div>
                 <input
+                  id="login-password"
                   type="password"
                   required
                   value={password}
