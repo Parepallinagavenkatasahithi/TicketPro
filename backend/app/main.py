@@ -1,8 +1,7 @@
 from contextlib import asynccontextmanager
-import logging
 import os
 import time
-from fastapi import FastAPI, Request, status
+from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
@@ -11,9 +10,15 @@ from sqlalchemy import text
 from app.core.config import settings, validate_startup_configuration
 from app.core.database import engine, Base
 from app.core.exceptions import TicketProException
+from app.core.logging import (
+    configure_logging,
+    metrics_registry,
+    request_id_ctx,
+    sanitize_request_id,
+)
 from app.api.v1.router import api_router
 
-logger = logging.getLogger("ticketpro")
+logger = configure_logging(settings.APP_ENV)
 
 # Create database tables if using SQLite / fallback
 Base.metadata.create_all(bind=engine)
@@ -50,13 +55,20 @@ if settings.is_production_like:
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.TRUSTED_HOSTS)
 
 
-# Security headers & request timing middleware
+# Security headers, correlation ID & request timing middleware
 @app.middleware("http")
 async def add_security_and_timing_headers(request: Request, call_next):
+    req_id = sanitize_request_id(request.headers.get("X-Request-ID"))
+    token = request_id_ctx.set(req_id)
     start_time = time.time()
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    finally:
+        request_id_ctx.reset(token)
     process_time = time.time() - start_time
+    metrics_registry.record_request(response.status_code)
 
+    response.headers["X-Request-ID"] = req_id
     response.headers["X-Process-Time"] = f"{process_time:.6f}"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
@@ -125,6 +137,7 @@ async def liveness_check():
 
 @app.get("/ready", tags=["Health"])
 async def readiness_check():
+    t0 = time.perf_counter()
     try:
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
@@ -132,8 +145,24 @@ async def readiness_check():
     except Exception:
         logger.exception("Readiness database check failed")
         db_status = "unavailable"
+    latency_ms = round((time.perf_counter() - t0) * 1000, 2)
 
     return {
         "status": "ready" if db_status == "connected" else "degraded",
-        "database": db_status
+        "database": db_status,
+        "latency_ms": latency_ms,
     }
+
+
+@app.get("/metrics", tags=["Observability"], include_in_schema=False)
+async def prometheus_metrics():
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        db_up = True
+    except Exception:
+        db_up = False
+    return Response(
+        content=metrics_registry.render_prometheus(db_up=db_up),
+        media_type="text/plain; version=0.0.4",
+    )
