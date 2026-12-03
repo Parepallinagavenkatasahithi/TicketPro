@@ -5,10 +5,22 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+const HAS_TZ_RE = /(?:Z|[+-]\d{2}:\d{2})$/i;
+
+export function parseUtcDate(dateString?: string): Date | null {
+  if (!dateString) return null;
+  const trimmed = dateString.trim();
+  if (!trimmed) return null;
+  const normalized =
+    trimmed.includes("T") && !HAS_TZ_RE.test(trimmed) ? `${trimmed}Z` : trimmed;
+  const parsed = new Date(normalized);
+  return isNaN(parsed.getTime()) ? null : parsed;
+}
+
 export function formatDate(dateString?: string): string {
   if (!dateString) return "N/A";
-  const date = new Date(dateString);
-  if (isNaN(date.getTime())) return dateString;
+  const date = parseUtcDate(dateString);
+  if (!date) return dateString;
   return new Intl.DateTimeFormat("en-US", {
     month: "short",
     day: "numeric",
@@ -19,8 +31,8 @@ export function formatDate(dateString?: string): string {
 }
 
 export function formatTimeAgo(dateString?: string): string {
-  if (!dateString) return "";
-  const date = new Date(dateString);
+  const date = parseUtcDate(dateString);
+  if (!date) return "";
   const now = new Date();
   const seconds = Math.floor((now.getTime() - date.getTime()) / 1000);
 
@@ -34,26 +46,38 @@ export function formatTimeAgo(dateString?: string): string {
   return formatDate(dateString);
 }
 
-export function formatTimeRemaining(targetDateString?: string): { text: string; isBreached: boolean; isWarning: boolean } {
-  if (!targetDateString) return { text: "No SLA set", isBreached: false, isWarning: false };
-  const target = new Date(targetDateString);
+export function formatTimeRemaining(
+  targetDateString?: string,
+): { text: string; isBreached: boolean; isWarning: boolean } {
+  const target = parseUtcDate(targetDateString);
+  if (!target) return { text: "No SLA set", isBreached: false, isWarning: false };
   const now = new Date();
   const diffMs = target.getTime() - now.getTime();
 
   if (diffMs <= 0) {
     const pastMinutes = Math.abs(Math.floor(diffMs / (1000 * 60)));
-    if (pastMinutes < 60) return { text: `Breached ${pastMinutes}m ago`, isBreached: true, isWarning: false };
+    if (pastMinutes < 60) {
+      return { text: `Breached ${pastMinutes}m ago`, isBreached: true, isWarning: false };
+    }
     const pastHours = Math.floor(pastMinutes / 60);
     return { text: `Breached ${pastHours}h ago`, isBreached: true, isWarning: false };
   }
 
   const remainingMinutes = Math.floor(diffMs / (1000 * 60));
   if (remainingMinutes < 60) {
-    return { text: `${remainingMinutes}m remaining`, isBreached: false, isWarning: remainingMinutes < 30 };
+    return {
+      text: `${remainingMinutes}m remaining`,
+      isBreached: false,
+      isWarning: remainingMinutes < 30,
+    };
   }
   const remainingHours = Math.floor(remainingMinutes / 60);
   const remainingMinsRem = remainingMinutes % 60;
-  return { text: `${remainingHours}h ${remainingMinsRem}m remaining`, isBreached: false, isWarning: remainingHours < 2 };
+  return {
+    text: `${remainingHours}h ${remainingMinsRem}m remaining`,
+    isBreached: false,
+    isWarning: remainingHours < 2,
+  };
 }
 
 export function formatFileSize(bytes: number): string {

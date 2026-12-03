@@ -25,6 +25,7 @@ export const SLABadge: React.FC<SLABadgeProps> = ({ targetDate, isBreached, labe
 
   return (
     <span
+      aria-label={`${label}: ${text}`}
       className={cn(
         'inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border',
         breached
