@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Search, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Filter } from 'lucide-react';
+import { Search, ChevronDown, ChevronUp, ChevronLeft, ChevronRight } from 'lucide-react';
 
 export interface Column<T> {
   key: string;
@@ -21,7 +21,7 @@ export function DataTable<T extends Record<string, any>>({
   data,
   searchPlaceholder = 'Search records...',
   onRowClick,
-  pageSize = 10
+  pageSize = 10,
 }: DataTableProps<T>) {
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<string | null>(null);
@@ -31,8 +31,8 @@ export function DataTable<T extends Record<string, any>>({
   // Filter
   const filteredData = data.filter((row) =>
     Object.values(row).some((val) =>
-      String(val || '').toLowerCase().includes(search.toLowerCase())
-    )
+      String(val || '').toLowerCase().includes(search.toLowerCase()),
+    ),
   );
 
   // Sort
@@ -74,6 +74,7 @@ export function DataTable<T extends Record<string, any>>({
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
           <input
             type="text"
+            aria-label={searchPlaceholder}
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
@@ -93,20 +94,43 @@ export function DataTable<T extends Record<string, any>>({
         <table className="w-full text-left border-collapse text-sm">
           <thead>
             <tr className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-medium">
-              {columns.map((col) => (
-                <th
-                  key={col.key}
-                  onClick={() => col.sortable !== false && handleSort(col.key)}
-                  className={`py-3 px-4 select-none ${col.sortable !== false ? 'cursor-pointer hover:text-slate-900 dark:hover:text-slate-100' : ''}`}
-                >
-                  <div className="flex items-center gap-1.5">
-                    <span>{col.header}</span>
-                    {col.sortable !== false && sortKey === col.key && (
-                      sortOrder === 'asc' ? <ChevronUp className="h-3.5 w-3.5 text-indigo-600" /> : <ChevronDown className="h-3.5 w-3.5 text-indigo-600" />
+              {columns.map((col) => {
+                const sortable = col.sortable !== false;
+                const ariaSort = !sortable
+                  ? undefined
+                  : sortKey === col.key
+                  ? sortOrder === 'asc'
+                    ? 'ascending'
+                    : 'descending'
+                  : 'none';
+                return (
+                  <th
+                    key={col.key}
+                    scope="col"
+                    aria-sort={ariaSort}
+                    className="py-3 px-4 select-none"
+                  >
+                    {sortable ? (
+                      <button
+                        type="button"
+                        onClick={() => handleSort(col.key)}
+                        className="flex items-center gap-1.5 font-inherit hover:text-slate-900 dark:hover:text-slate-100 focus:outline-none"
+                      >
+                        <span>{col.header}</span>
+                        {sortKey === col.key && (
+                          sortOrder === 'asc' ? (
+                            <ChevronUp className="h-3.5 w-3.5 text-indigo-600" />
+                          ) : (
+                            <ChevronDown className="h-3.5 w-3.5 text-indigo-600" />
+                          )
+                        )}
+                      </button>
+                    ) : (
+                      <span>{col.header}</span>
                     )}
-                  </div>
-                </th>
-              ))}
+                  </th>
+                );
+              })}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
@@ -143,6 +167,8 @@ export function DataTable<T extends Record<string, any>>({
         </div>
         <div className="flex items-center gap-2">
           <button
+            type="button"
+            aria-label="Previous page"
             onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
             disabled={currentPage === 1}
             className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
@@ -150,6 +176,8 @@ export function DataTable<T extends Record<string, any>>({
             <ChevronLeft className="h-4 w-4" />
           </button>
           <button
+            type="button"
+            aria-label="Next page"
             onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPages))}
             disabled={currentPage === totalPages}
             className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
