@@ -4,13 +4,17 @@ import { cn } from '../../lib/utils';
 import { AlertCircle, AlertTriangle, ArrowUp, ArrowDown } from 'lucide-react';
 
 interface PriorityBadgeProps {
-  priority: TicketPriorityType | string;
+  priority?: TicketPriorityType | string | null;
   showIcon?: boolean;
   className?: string;
 }
 
-export const PriorityBadge: React.FC<PriorityBadgeProps> = ({ priority, showIcon = true, className }) => {
-  const normalized = priority.toUpperCase();
+export const PriorityBadge: React.FC<PriorityBadgeProps> = ({
+  priority,
+  showIcon = true,
+  className,
+}) => {
+  const normalized = (priority || 'UNKNOWN').trim().toUpperCase() || 'UNKNOWN';
 
   const getStyle = () => {
     switch (normalized) {
@@ -45,10 +49,11 @@ export const PriorityBadge: React.FC<PriorityBadgeProps> = ({ priority, showIcon
 
   return (
     <span
+      aria-label={`Priority: ${normalized}`}
       className={cn(
         'inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-medium border',
         getStyle(),
-        className
+        className,
       )}
     >
       {renderIcon()}

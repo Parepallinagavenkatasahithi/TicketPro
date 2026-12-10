@@ -3,12 +3,12 @@ import { TicketStatusType } from '../../types';
 import { cn } from '../../lib/utils';
 
 interface TicketStatusBadgeProps {
-  status: TicketStatusType | string;
+  status?: TicketStatusType | string | null;
   className?: string;
 }
 
 export const TicketStatusBadge: React.FC<TicketStatusBadgeProps> = ({ status, className }) => {
-  const normalized = status.toUpperCase();
+  const normalized = (status || 'UNKNOWN').trim().toUpperCase() || 'UNKNOWN';
 
   const getStyle = () => {
     switch (normalized) {
@@ -36,23 +36,30 @@ export const TicketStatusBadge: React.FC<TicketStatusBadgeProps> = ({ status, cl
 
   const getLabel = () => {
     switch (normalized) {
-      case 'IN_PROGRESS': return 'In Progress';
-      case 'WAITING_FOR_USER': return 'Waiting on User';
-      case 'WAITING_FOR_APPROVAL': return 'Waiting Approval';
-      default: return normalized.charAt(0) + normalized.slice(1).toLowerCase();
+      case 'IN_PROGRESS':
+        return 'In Progress';
+      case 'WAITING_FOR_USER':
+        return 'Waiting on User';
+      case 'WAITING_FOR_APPROVAL':
+        return 'Waiting Approval';
+      default:
+        return normalized.charAt(0) + normalized.slice(1).toLowerCase();
     }
   };
 
+  const label = getLabel();
+
   return (
     <span
+      aria-label={`Ticket status: ${label}`}
       className={cn(
         'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border',
         getStyle(),
-        className
+        className,
       )}
     >
       <span className="w-1.5 h-1.5 rounded-full mr-1.5 bg-current opacity-75" />
-      {getLabel()}
+      {label}
     </span>
   );
 };
