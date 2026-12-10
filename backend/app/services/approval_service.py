@@ -73,8 +73,23 @@ class ApprovalService:
         if step.approver_id != actor.id and actor.role_name != "ADMIN":
             raise PermissionDeniedError("You are not designated as the approver for this step")
 
+        approval_req = step.approval_request
+        if approval_req.status != ApprovalStatus.PENDING.value:
+            raise ApprovalError(
+                f"Approval request has already been finalized with status '{approval_req.status}'"
+            )
+
         if step.status != ApprovalStatus.PENDING.value:
             raise ApprovalError(f"Approval step has already been decided with status '{step.status}'")
+
+        prior_incomplete = sorted(
+            [s for s in approval_req.steps if s.step_number < step.step_number and s.status != ApprovalStatus.APPROVED.value],
+            key=lambda s: s.step_number,
+        )
+        if prior_incomplete:
+            raise ApprovalError(
+                f"Step {prior_incomplete[0].step_number} must be approved before step {step.step_number}"
+            )
 
         decision_upper = decision_in.decision.strip().upper()
         if decision_upper not in {ApprovalStatus.APPROVED.value, ApprovalStatus.REJECTED.value}:
@@ -85,7 +100,6 @@ class ApprovalService:
         step.decision_notes = decision_in.notes
         step.decided_at = now
 
-        approval_req = step.approval_request
         ticket = approval_req.ticket
 
         if decision_upper == ApprovalStatus.REJECTED.value:
