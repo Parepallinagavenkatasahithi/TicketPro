@@ -1,5 +1,7 @@
 from fastapi import HTTPException, status
 
+_HTTP_422 = getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422)
+
 
 class TicketProException(HTTPException):
     def __init__(self, status_code: int, detail: str, code: str = "ERROR"):
@@ -12,7 +14,7 @@ class AuthenticationError(TicketProException):
         super().__init__(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=detail,
-            code="AUTHENTICATION_FAILED"
+            code="AUTHENTICATION_FAILED",
         )
 
 
@@ -21,7 +23,7 @@ class PermissionDeniedError(TicketProException):
         super().__init__(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=detail,
-            code="PERMISSION_DENIED"
+            code="PERMISSION_DENIED",
         )
 
 
@@ -31,7 +33,16 @@ class NotFoundError(TicketProException):
         super().__init__(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=detail,
-            code="NOT_FOUND"
+            code="NOT_FOUND",
+        )
+
+
+class ConflictError(TicketProException):
+    def __init__(self, detail: str = "Resource conflict"):
+        super().__init__(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=detail,
+            code="CONFLICT",
         )
 
 
@@ -40,16 +51,25 @@ class InvalidStateTransitionError(TicketProException):
         super().__init__(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Cannot transition ticket state from '{from_state}' to '{to_state}'",
-            code="INVALID_STATE_TRANSITION"
+            code="INVALID_STATE_TRANSITION",
         )
 
 
 class ValidationError(TicketProException):
     def __init__(self, detail: str):
         super().__init__(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=_HTTP_422,
             detail=detail,
-            code="VALIDATION_ERROR"
+            code="VALIDATION_ERROR",
+        )
+
+
+class RateLimitError(TicketProException):
+    def __init__(self, detail: str = "Too many requests"):
+        super().__init__(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=detail,
+            code="RATE_LIMIT_EXCEEDED",
         )
 
 
@@ -58,7 +78,7 @@ class AttachmentError(TicketProException):
         super().__init__(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=detail,
-            code="ATTACHMENT_ERROR"
+            code="ATTACHMENT_ERROR",
         )
 
 
@@ -67,7 +87,7 @@ class SLAError(TicketProException):
         super().__init__(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=detail,
-            code="SLA_ERROR"
+            code="SLA_ERROR",
         )
 
 
@@ -76,5 +96,5 @@ class ApprovalError(TicketProException):
         super().__init__(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=detail,
-            code="APPROVAL_ERROR"
+            code="APPROVAL_ERROR",
         )
