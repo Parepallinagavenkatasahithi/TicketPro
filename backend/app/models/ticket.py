@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, Text, Boolean, DateTime, ForeignKey, Enum as SQLEnum
+from sqlalchemy import Column, Integer, String, Text, Boolean, DateTime, ForeignKey, Index
 from sqlalchemy.orm import relationship
 import enum
 from app.core.database import Base
@@ -43,6 +43,11 @@ class TicketCategory(Base):
 
 class Ticket(Base):
     __tablename__ = "tickets"
+    __table_args__ = (
+        Index("ix_tickets_status_priority", "status", "priority"),
+        Index("ix_tickets_assigned_status", "assigned_agent_id", "status"),
+        Index("ix_tickets_dept_created", "department_id", "created_at"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     ticket_number = Column(String(50), unique=True, nullable=False, index=True)  # TKT-YYYY-NNNN
