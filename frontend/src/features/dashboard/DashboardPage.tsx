@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { apiFetch } from '../../services/api';
@@ -10,6 +10,7 @@ import { StatCard } from '../../components/ui/StatCard';
 import { TicketStatusBadge } from '../../components/ui/TicketStatusBadge';
 import { PriorityBadge } from '../../components/ui/PriorityBadge';
 import { SLABadge } from '../../components/ui/SLABadge';
+import { CreateTicketModal } from '../tickets/CreateTicketModal';
 import {
   Ticket as TicketIcon, Clock, CheckCircle2, AlertTriangle, AlertCircle,
   PlusCircle, Megaphone, ShieldAlert, ArrowRight, BookOpen, Layers
@@ -18,6 +19,13 @@ import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, PieChart, Pie, Cell, Legend
 } from 'recharts';
 import { formatTimeAgo } from '../../lib/utils';
+
+function getGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good morning';
+  if (hour < 18) return 'Good afternoon';
+  return 'Good evening';
+}
 
 export const DashboardPage: React.FC = () => {
   const { user, hasPermission } = useAuth();
@@ -28,34 +36,37 @@ export const DashboardPage: React.FC = () => {
   const [recentTickets, setRecentTickets] = useState<Ticket[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [timeRange, setTimeRange] = useState('7d');
+  const [showCreateModal, setShowCreateModal] = useState(false);
   const [loading, setLoading] = useState(true);
 
+  const days = Number.parseInt(timeRange, 10) || 7;
+
+  const fetchDashboardData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [mRes, tRes, pRes, tkRes, aRes] = await Promise.all([
+        apiFetch<DashboardMetrics>('/analytics/dashboard'),
+        apiFetch<TicketTrendPoint[]>(`/analytics/trends?days=${days}`),
+        apiFetch<PriorityDistribution[]>('/analytics/priorities'),
+        apiFetch<Ticket[]>('/tickets?limit=8'),
+        apiFetch<Announcement[]>('/announcements?limit=3'),
+      ]);
+
+      setMetrics(mRes);
+      setTrends(tRes || []);
+      setPriorities(pRes || []);
+      setRecentTickets(tkRes || []);
+      setAnnouncements(aRes || []);
+    } catch (err) {
+      console.error('Error loading dashboard data:', err);
+    } finally {
+      setLoading(false);
+    }
+  }, [days]);
+
   useEffect(() => {
-    const fetchDashboardData = async () => {
-      setLoading(true);
-      try {
-        const [mRes, tRes, pRes, tkRes, aRes] = await Promise.all([
-          apiFetch<DashboardMetrics>('/analytics/dashboard'),
-          apiFetch<TicketTrendPoint[]>('/analytics/trends'),
-          apiFetch<PriorityDistribution[]>('/analytics/priorities'),
-          apiFetch<Ticket[]>('/tickets?limit=8'),
-          apiFetch<Announcement[]>('/announcements?limit=3'),
-        ]);
-
-        setMetrics(mRes);
-        setTrends(tRes || []);
-        setPriorities(pRes || []);
-        setRecentTickets(tkRes || []);
-        setAnnouncements(aRes || []);
-      } catch (err) {
-        console.error('Error loading dashboard data:', err);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchDashboardData();
-  }, [timeRange]);
+    void fetchDashboardData();
+  }, [fetchDashboardData]);
 
   const COLORS = {
     HIGH: '#E44D5E',
@@ -70,7 +81,7 @@ export const DashboardPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-text-primary tracking-tight">
-            Good morning, {user?.full_name?.split(' ')[0] || 'User'}!
+            {getGreeting()}, {user?.full_name?.split(' ')[0] || 'User'}!
           </h1>
           <p className="text-xs text-text-secondary mt-0.5">
             Here's an overview of your support operations and service metrics
@@ -79,19 +90,18 @@ export const DashboardPage: React.FC = () => {
 
         <div className="flex items-center space-x-3">
           <select
+            aria-label="Dashboard time range"
             value={timeRange}
             onChange={(e) => setTimeRange(e.target.value)}
             className="px-3 py-2 bg-surface border border-border rounded-xl text-xs font-semibold text-text-secondary focus:outline-none shadow-sm"
           >
             <option value="7d">This Week</option>
-            <option value="30d">This Month</option>
-            <option value="90d">Last 30 Days</option>
+            <option value="30d">Last 30 Days</option>
+            <option value="90d">Last 90 Days</option>
           </select>
           <button
-            onClick={() => {
-              const searchBtn = document.getElementById('global-search-trigger');
-              if (searchBtn) searchBtn.click();
-            }}
+            type="button"
+            onClick={() => setShowCreateModal(true)}
             className="flex items-center space-x-2 px-4 py-2 bg-brand text-white text-xs font-semibold rounded-xl shadow-sm hover:bg-brand-600 transition-colors"
           >
             <PlusCircle className="w-4 h-4" />
@@ -355,6 +365,14 @@ export const DashboardPage: React.FC = () => {
           </table>
         </div>
       </div>
+
+      <CreateTicketModal
+        isOpen={showCreateModal}
+        onClose={() => setShowCreateModal(false)}
+        onSuccess={() => {
+          void fetchDashboardData();
+        }}
+      />
     </div>
   );
 };
