@@ -1,8 +1,8 @@
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import Optional
 from sqlalchemy.orm import Session
-from app.models.sla import EscalationPolicy, EscalationEvent
-from app.models.ticket import Ticket, TicketPriority, TicketHistory
+from app.models.sla import EscalationEvent
+from app.models.ticket import Ticket, TicketHistory
 from app.models.user import User
 from app.services.notification_service import NotificationService
 from app.core.exceptions import NotFoundError
