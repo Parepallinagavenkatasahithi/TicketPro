@@ -1,5 +1,7 @@
-import sys
+import argparse
 import os
+import secrets
+import sys
 from datetime import datetime, timedelta, timezone
 
 # Add backend directory to sys.path
@@ -7,31 +9,63 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..',
 
 from app.core.database import SessionLocal, engine, Base
 from app.core.security import get_password_hash
-from app.models.user import User, Role, Permission, RolePermission
+from app.models.user import User, Role
 from app.models.department import Department
-from app.models.ticket import Ticket, TicketCategory, TicketComment, TicketAttachment, TicketHistory, TicketStatus, TicketPriority
-from app.models.sla import SLAPolicy, SLABreach
+from app.models.ticket import TicketCategory
+from app.models.sla import SLAPolicy
 from app.models.announcement import Announcement, AnnouncementPriority, AnnouncementStatus
-from app.models.knowledge_base import KnowledgeBaseArticle
-from app.models.notification import Notification
-from app.models.audit import AuditLog
-from app.models.system import SystemSetting, Integration
+from app.models.system import SystemSetting
 from app.models.asset import Asset
 from app.models.change_request import ChangeRequest
 from app.models.problem import Problem
-from app.models.survey import SurveyResponse
-from app.models.time_tracking import TimeEntry
 from app.models.vendor import Vendor, SoftwareLicense
-from app.models.contract import Contract
-from app.models.on_call import OnCallRotation, OnCallShift
 from app.models.service_catalog import ServiceCatalogCategory, ServiceCatalogItem
-from app.models.custom_field import CustomField
-from app.models.email_template import EmailTemplate
 
-def seed_database():
-    print("Initializing Database Schema...")
-    Base.metadata.create_all(bind=engine)
-    db = SessionLocal()
+_BLOCKED_SEED_ENVS = {"production", "prod", "staging"}
+
+
+def assert_safe_seed_environment(app_env: str | None = None) -> str:
+    """Prevent accidental execution of demo seeding in production-like environments."""
+    env = (app_env if app_env is not None else os.environ.get("APP_ENV", "development")).strip().lower()
+    if env in _BLOCKED_SEED_ENVS:
+        raise RuntimeError(f"Refusing to run demo database seeding in '{env}' environment")
+    return env
+
+
+def resolve_seed_password() -> tuple[str, bool]:
+    """Return configured seed password or generate a secure ephemeral one for dev."""
+    configured = os.environ.get("SEED_DEFAULT_PASSWORD", "").strip()
+    if configured:
+        return configured, True
+    return secrets.token_urlsafe(18), False
+
+
+def check_seed_status(db=None) -> dict:
+    """Report existing record counts without mutating database state."""
+    owns_session = db is None
+    session = db or SessionLocal()
+    try:
+        user_count = session.query(User).count()
+        role_count = session.query(Role).count()
+        setting_count = session.query(SystemSetting).count()
+        return {
+            "seeded": user_count > 0 and role_count > 0,
+            "users": user_count,
+            "roles": role_count,
+            "settings": setting_count,
+        }
+    finally:
+        if owns_session:
+            session.close()
+
+
+def seed_database(db=None):
+    assert_safe_seed_environment()
+    owns_session = db is None
+    if owns_session:
+        print("Initializing Database Schema...")
+        Base.metadata.create_all(bind=engine)
+        db = SessionLocal()
 
     try:
         # Check if already seeded
@@ -99,7 +133,10 @@ def seed_database():
             categories_map[name] = cat
 
         print("Seeding Users and Employees...")
-        hashed_password = get_password_hash("Password123!")
+        raw_password, from_env = resolve_seed_password()
+        if not from_env:
+            print("SEED_DEFAULT_PASSWORD not set; generated ephemeral password for local dev seed.")
+        hashed_password = get_password_hash(raw_password)
 
         # System Admin
         admin = User(employee_id="EMP-1000", email="admin@ticketpro.internal", hashed_password=hashed_password, full_name="Sarah Connor", job_title="VP of IT Operations", role_id=roles_map["ADMIN"].id, role_name="ADMIN", department_id=depts_map["IT"].id, is_active=True, is_verified=True)
@@ -195,7 +232,25 @@ def seed_database():
         print(f"Error seeding database: {e}")
         raise e
     finally:
-        db.close()
+        if owns_session:
+            db.close()
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="Seed local TicketPro development database.")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Inspect seed status without modifying data (exit 0 if seeded, 1 otherwise).",
+    )
+    args = parser.parse_args(argv)
+    if args.check:
+        status = check_seed_status()
+        print(f"Seed check: users={status['users']} roles={status['roles']} settings={status['settings']}")
+        return 0 if status["seeded"] else 1
+    seed_database()
+    return 0
+
 
 if __name__ == "__main__":
-    seed_database()
+    raise SystemExit(main())
