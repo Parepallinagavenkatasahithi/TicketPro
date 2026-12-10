@@ -2,12 +2,20 @@ from typing import List
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 from app.core.database import get_db
-from app.schemas.survey import SurveyOut, SurveyCreate
+from app.schemas.survey import SurveyOut, SurveyCreate, SurveySummary
 from app.services.survey_service import SurveyService
-from app.security.rbac import get_current_user
+from app.security.rbac import get_current_user, require_permission
 from app.models.user import User
 
 router = APIRouter()
+
+
+@router.get("/summary", response_model=SurveySummary)
+def get_survey_summary(
+    current_user: User = Depends(require_permission("reports.view")),
+    db: Session = Depends(get_db),
+):
+    return SurveyService(db).get_summary()
 
 
 @router.get("", response_model=List[SurveyOut])
