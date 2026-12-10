@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.schemas.approval import ApprovalRequestOut, ApprovalRequestCreate, ApprovalDecisionRequest, ApprovalStepOut
-from app.models.approval import ApprovalRequest, ApprovalStep
+from app.models.approval import ApprovalRequest
 from app.services.approval_service import ApprovalService
 from app.security.rbac import get_current_user
 from app.models.user import User
