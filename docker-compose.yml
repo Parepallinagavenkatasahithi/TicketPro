@@ -2,6 +2,7 @@ services:
   postgres:
     image: postgres:15-alpine
     container_name: ticketpro_postgres
+    restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-ticketpro_db}
       POSTGRES_USER: ${POSTGRES_USER:-ticketpro_user}
@@ -19,6 +20,7 @@ services:
   redis:
     image: redis:7-alpine
     container_name: ticketpro_redis
+    restart: unless-stopped
     ports:
       - "6379:6379"
     healthcheck:
@@ -32,6 +34,7 @@ services:
       context: .
       dockerfile: Dockerfile.backend
     container_name: ticketpro_backend
+    restart: unless-stopped
     ports:
       - "8000:8000"
     environment:
@@ -42,6 +45,11 @@ services:
       REDIS_PORT: ${REDIS_PORT:-6379}
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set in .env}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-["http://localhost","http://localhost:5173"]}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/live').read()"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
     depends_on:
       postgres:
         condition: service_healthy
@@ -53,10 +61,12 @@ services:
       context: .
       dockerfile: Dockerfile.frontend
     container_name: ticketpro_frontend
+    restart: unless-stopped
     ports:
       - "80:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
 
 volumes:
   postgres_data:
