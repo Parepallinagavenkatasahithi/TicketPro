@@ -20,3 +20,9 @@ class SurveyCreate(BaseModel):
     ticket_id: int
     rating: int
     feedback_text: Optional[str] = None
+
+
+class SurveySummary(BaseModel):
+    total_responses: int
+    average_rating: float
+    satisfaction_percent: float
